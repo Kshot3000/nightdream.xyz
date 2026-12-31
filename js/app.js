@@ -896,10 +896,17 @@
 
   /* ——— Portfolio ——— */
   const trackForm = (id, label) => `<form class="row-flex" id="${id}"><input class="input" name="addr" aria-label="Cardano address to track" placeholder="addr1… or stake1…" autocomplete="off" spellcheck="false" required><button class="btn" type="submit">${label}</button></form>`;
+  function paintConnect() {
+    const s = WALLET.state, b = $("#connectBtn");
+    b.firstElementChild.innerHTML = s.connected ? esc(WALLET.shortAddr(s.address)) : "Connect<span> wallet</span>";
+    b.setAttribute("aria-label", s.connected ? `${s.providerName} connected. Open your portfolio` : "Connect wallet");
+  }
   const WALLET_UI = {
     render() {
+      paintConnect();
       const s = WALLET.state, dash = $("#pfDash"), con = $("#pfConnect");
       const has = s.connected || s.watchOnly.length;
+      this.watch();
       dash.style.display = has && !s.error && (s.updatedAt || s.loading) ? "block" : "none";
       con.innerHTML = "";
       if (!has) { this.connect(con); return; }
@@ -911,20 +918,34 @@
       if (!s.updatedAt) { RETRY.wallet(); return; }
       this.dash(s);
     },
+    /* Wallets add themselves to the page late, so keep looking while the list is open. */
+    watch() {
+      clearTimeout(this.timer);
+      const s = WALLET.state, seen = WALLET.providers().length;
+      if (s.connected || s.asking) return;
+      let left = 20;
+      const look = () => {
+        if (currentRoute !== "portfolio" || s.connected || s.asking) return;
+        if (WALLET.providers().length !== seen) { if (!$("#pfConnect input:focus")) this.render(); return; }
+        if (left--) this.timer = setTimeout(look, 500);
+      };
+      this.timer = setTimeout(look, 500);
+    },
     async run(job, ok) {
       this.busy = true;
       try { const p = job(); this.render(); await p; if (ok && !WALLET.state.error) toast(ok); } catch (e) { toast((e && e.message) || "That didn't work"); }
       if (currentRoute === "portfolio") this.render(); else if (currentRoute === "overview") renderPfMini();
     },
     connect(con) {
-      const provs = WALLET.providers();
-      con.innerHTML = `<div class="grid two"><section class="panel"><div class="panel-head"><h2>Connect a wallet</h2></div><p class="muted">NightDream only asks to see your public address. It never asks you to sign.</p>${provs.length ? `<div class="wallet-grid">${provs.map((p) => `<button class="wallet-card" data-wallet="${esc(p.key)}" type="button">${safeImg(p.icon) ? `<img src="${esc(safeImg(p.icon))}" alt="">` : letter(p.name, "token-avatar")}<strong>${esc(p.name)}</strong></button>`).join("")}</div>`
-        : `<div class="empty"><strong>No Cardano wallet found in this browser</strong>Install one, or track an address instead.<div class="install-row">${Object.entries(WALLET.INSTALL).map(([k, u]) => out(u, k)).join("")}</div></div>`}</section>
+      const provs = WALLET.providers(), asking = WALLET.state.asking, phone = matchMedia("(hover: none)").matches;
+      con.innerHTML = `<div class="grid two"><section class="panel"><div class="panel-head"><h2>Connect a wallet</h2></div><p class="muted">NightDream only asks to see your public address. It never asks you to sign.</p>${provs.length ? `<div class="wallet-grid">${provs.map((p) => `<button class="wallet-card${asking === p.key ? " asking" : ""}" data-wallet="${esc(p.key)}" type="button"${asking ? " disabled" : ""}>${safeImg(p.icon) ? `<img src="${esc(safeImg(p.icon))}" alt="">` : letter(p.name, "token-avatar")}<strong>${esc(p.name)}</strong>${asking === p.key ? `<small>Approve in your wallet</small>` : ""}</button>`).join("")}</div>`
+        : `<div class="empty"><strong>No Cardano wallet found in this browser</strong>${phone ? "On a phone, open nightdream.xyz inside your wallet app if it has a browser, or track an address." : "Install one, or track an address instead."}<div class="install-row">${Object.entries(WALLET.INSTALL).map(([k, u]) => out(u, k)).join("")}</div></div>`}</section>
         <section class="panel"><div class="panel-head"><h2>Track any address</h2></div><p class="muted">Paste an address to see its balance without connecting. It is saved only in this browser.</p>${trackForm("trackForm", "Track address")}</section></div>`;
     },
     wallets(el) {
       const s = WALLET.state;
-      el.innerHTML = (s.connected ? `<div class="list-row"><span><strong>${esc(s.providerName)}</strong><br><span class="muted">${esc(WALLET.shortAddr(s.address))}</span></span><button class="btn btn-sm" type="button" data-disconnect>Disconnect</button></div>` : "") +
+      const more = !s.connected && WALLET.providers();
+      el.innerHTML = (more && more.length ? `<div class="wallet-grid" style="margin:0 0 14px">${more.map((p) => `<button class="wallet-card" data-wallet="${esc(p.key)}" type="button"><strong>Connect ${esc(p.name)}</strong></button>`).join("")}</div>` : "") + (s.connected ? `<div class="list-row"><span><strong>${esc(s.providerName)}</strong><br><span class="muted">${esc(WALLET.shortAddr(s.address))}</span></span><button class="btn btn-sm" type="button" data-disconnect>Disconnect</button></div>` : "") +
         s.watchOnly.map((w) => `<div class="list-row"><span><strong>Tracked address</strong><br><span class="muted">${esc(WALLET.shortAddr(w))}</span></span><button class="btn btn-sm" type="button" data-untrack="${esc(w)}">Remove</button></div>`).join("") + trackForm("trackForm2", "Track another");
     },
     dash(s) {
@@ -945,6 +966,7 @@
     },
   };
   window.WALLET_UI = WALLET_UI;
+  WALLET.state.onconnect = () => { if (currentRoute === "portfolio") WALLET_UI.render(); };
   RETRY.wallet = () => WALLET_UI.run(() => WALLET.refresh());
 
   /* ——— Search ——— */
@@ -1136,7 +1158,7 @@
     await ND.ensureMarkets();
     if (!had) show(currentRoute);
     pricesChanged();
-    WALLET.resume().then((did) => { if (did && currentRoute === "portfolio") WALLET_UI.render(); if (did && currentRoute === "overview") renderPfMini(); });
+    WALLET.resume().then((did) => { paintConnect(); if (did && currentRoute === "portfolio") WALLET_UI.render(); if (did && currentRoute === "overview") renderPfMini(); });
     let busy = false;
     const refresh = async () => {
       if (busy || document.hidden || Date.now() - ND._marketsAt < 55e3) return;
@@ -1146,6 +1168,12 @@
     };
     setInterval(refresh, 60e3);
     document.addEventListener("visibilitychange", refresh);
+    // balances and their prices stay current while the portfolio is open
+    setInterval(() => {
+      const s = WALLET.state;
+      if (document.hidden || s.loading || $("#portfolio input:focus") || !s.updatedAt || Date.now() - s.updatedAt < 55e3 || (currentRoute !== "portfolio" && currentRoute !== "overview")) return;
+      WALLET.refresh().then(() => { if (currentRoute === "portfolio") WALLET_UI.render(); if (currentRoute === "overview") renderPfMini(); });
+    }, 15e3);
   }
   boot();
 })();

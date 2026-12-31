@@ -482,3 +482,41 @@ test("the governance chamber is coloured by the real split of votes", () => {
   for (let i = 0; i < 6000; i++) { const c = make(R)[3]; if (c[1] > c[0] && c[1] > c[2]) yes++; else if (c[0] > c[1] * 1.6) no++; }
   assert.ok(Math.abs(yes / (yes + no) - 0.8) < 0.03, String(yes / (yes + no)));
 });
+
+/* ——— Wallet connection, with a simulated CIP-30 wallet ——— */
+function walletCtx(wallet, balance) {
+  const store = new Map();
+  const ctx = { TextDecoder, setTimeout, clearTimeout, cardano: wallet, NDU: { byUnit: {} }, ND: { TOKENS: [], getToken: () => null, rel: (x) => x }, LIVE: { adaPrice: async () => ({ price: 0.5, ch24: 1 }), walletBalance: balance || (async () => ({ ada: 10, assets: [] })), quotes: async () => new Map() },
+    localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) } };
+  ctx.window = ctx; vm.createContext(ctx); vm.runInContext(read("js/wallet.js"), ctx);
+  return { W: ctx.WALLET, store };
+}
+function simWallet(over) {
+  const pay = "01" + "ab".repeat(56), stake = "e1" + "ab".repeat(28), log = [];
+  const api = { getNetworkId: async () => 1, getUsedAddresses: async () => [pay], getUnusedAddresses: async () => [], getRewardAddresses: async () => [stake], getBalance: async () => "1a000f4240",
+    signTx: () => { throw new Error("asked to sign"); }, signData: () => { throw new Error("asked to sign"); } };
+  return { log, sim: { name: "Sim", isEnabled: async () => true, enable: async () => { log.push("enable"); return api; }, ...over } };
+}
+test("wallet: connects read-only, asks once however often it is pressed, and disconnects clean", async () => {
+  const s = simWallet(), { W, store } = walletCtx({ sim: s.sim, simlegacy: s.sim });
+  assert.equal(W.providers().length, 1, "one wallet under two keys is listed once");
+  await Promise.all([W.connect("sim"), W.connect("sim")]);
+  assert.deepEqual(s.log, ["enable"]);
+  assert.equal(W.state.totalUsd, 5);
+  assert.match(W.state.address, /^addr1/); assert.match(W.state.stake, /^stake1/);
+  W.disconnect();
+  assert.equal(W.state.connected, false); assert.equal(W.state.totalUsd, 0); assert.equal(store.size, 0);
+});
+test("wallet: a refusal is explained in words, and nothing is left half connected", async () => {
+  const { W } = walletCtx({ sim: simWallet({ enable: async () => { throw { code: -3, info: "User declined" }; } }).sim });
+  await assert.rejects(W.connect("sim"), /declined/);
+  assert.equal(W.state.connected, false); assert.equal(W.state.asking, null);
+});
+test("wallet: disconnecting while balances load leaves nothing behind", async () => {
+  let release; const gate = new Promise((r) => { release = r; });
+  const { W } = walletCtx({ sim: simWallet().sim }, async () => { await gate; return { ada: 10, assets: [] }; });
+  const p = W.connect("sim");
+  while (!W.state.connected) await new Promise((r) => setTimeout(r, 1));
+  W.disconnect(); release(); await p;
+  assert.equal(W.state.positions.length, 0); assert.equal(W.state.updatedAt, 0); assert.equal(W.state.loading, false);
+});

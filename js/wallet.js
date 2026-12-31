@@ -85,9 +85,19 @@ window.WALLET = (function () {
   /* ——— discovery ——— */
   function providers() {
     const w = window.cardano || {};
+    const seen = new Set();
     return Object.keys(w)
       .filter((k) => w[k] && typeof w[k].enable === "function")
-      .map((k) => ({ key: k, name: w[k].name || k, icon: w[k].icon || null, api: w[k] }));
+      .map((k) => ({ key: k, name: w[k].name || k, icon: w[k].icon || null, api: w[k] }))
+      .filter((p) => !seen.has(p.name) && seen.add(p.name)); // some wallets register under two keys
+  }
+
+  /* CIP-30 errors are plain objects with a code and info, not Error instances. */
+  function reason(e) {
+    const code = e && e.code, info = String((e && (e.info || e.message)) || e || "");
+    if (code === -3 || code === 2 || /declin|reject|refus|denied|cancel/i.test(info)) return "You declined the request in your wallet. Nothing was shared.";
+    if (/no account|not set|no wallet/i.test(info)) return "Your wallet has no account set up yet";
+    return info && info !== "[object Object]" ? info : "Your wallet didn't answer. Unlock it and try again.";
   }
 
   function shortAddr(a) {
@@ -95,19 +105,30 @@ window.WALLET = (function () {
   }
 
   /* ——— connect ——— */
-  async function connect(key) {
+  const toBech = (hrp, a) => {
+    if (/^(addr|stake)1/.test(a)) return a; // a few wallets return text instead of bytes
+    return bech32Encode(hrp, /^58(1d|39)/.test(a) && a.length > 58 ? a.slice(4) : a); // or bytes with their CBOR length in front
+  };
+  let asking = null;
+  function connect(key) {
+    // one permission request at a time, however often the button is pressed
+    if (!asking) { state.asking = key; asking = link(key).finally(() => { asking = null; state.asking = null; }); }
+    return asking;
+  }
+  async function link(key) {
     const w = (window.cardano || {})[key];
-    if (!w) throw new Error("not found");
-    const api = await w.enable(); // triggers wallet permission popup
-    const net = await api.getNetworkId();
+    if (!w) throw new Error("That wallet is no longer available in this browser");
+    let api, net;
+    try { api = await w.enable(); net = await api.getNetworkId(); } // opens the wallet's permission window
+    catch (e) { throw new Error(reason(e)); }
     if (net !== 1) throw new Error("Please switch your wallet to Cardano mainnet");
     const used = await api.getUsedAddresses().catch(() => []);
     const unused = await api.getUnusedAddresses().catch(() => []);
     const reward = await api.getRewardAddresses().catch(() => []);
     const payHex = used[0] || unused[0];
     if (!payHex) throw new Error("No addresses returned by wallet");
-    const address = bech32Encode("addr", payHex);
-    const stake = reward[0] ? bech32Encode("stake", reward[0]) : null;
+    const address = toBech("addr", payHex);
+    const stake = reward[0] ? toBech("stake", reward[0]) : null;
     walletApi = api;
     state.connected = true;
     state.providerKey = key;
@@ -116,12 +137,15 @@ window.WALLET = (function () {
     state.stake = stake;
     state.error = null;
     try { localStorage.setItem("nd.wallet.provider", key); } catch (_) {}
-    await refresh();
+    state.asking = null;
+    const loaded = refresh();
+    if (state.onconnect) state.onconnect(); // show the page loading while balances arrive
+    await loaded;
     return state;
   }
 
   function disconnect() {
-    walletApi = null; state.updatedAt = 0; state.error = null;
+    walletApi = null; state.updatedAt = 0; state.error = null; epoch++;
     state.connected = false; state.providerKey = null; state.address = null;
     state.stake = null; state.positions = []; state.nfts = []; state.totalUsd = 0;
     try { localStorage.removeItem("nd.wallet.provider"); } catch (_) {}
@@ -186,7 +210,7 @@ window.WALLET = (function () {
   }
 
   /* ——— portfolio build ——— */
-  let refreshing = null;
+  let refreshing = null, epoch = 0; // epoch moves on when a wallet is disconnected
   function refresh() {
     /* One build at a time; a second caller waits, then rebuilds with the
        current address list. */
@@ -211,8 +235,11 @@ window.WALLET = (function () {
   }
 
   async function build() {
+    const mine = epoch;
+    if (!sources().length) { state.loading = false; return; }
     state.loading = true; state.error = null;
     try {
+      await sameAccount();
       const ada = await window.LIVE.adaPrice();
       state.adaUsd = ada ? ada.price : 0;
       state.adaCh24 = ada ? window.ND.rel(ada.ch24) : null;
@@ -227,6 +254,7 @@ window.WALLET = (function () {
       state.source = "feed";
       if (!got.includes(null)) {
         for (const b of got) { coins += b.ada; b.assets.forEach(add); }
+        if (mine !== epoch) return; // disconnected while this was loading
       } else if (state.connected && walletApi && list.length === 1) {
         const bal = decodeBalance(await walletApi.getBalance());
         coins = bal.lovelace / 1e6;
@@ -237,10 +265,11 @@ window.WALLET = (function () {
         }
         state.source = "wallet";
       } else throw new Error("The balance service didn't answer. Try again in a moment.");
-      await pricePositions(units, coins);
-      state.updatedAt = Date.now();
+      if (mine !== epoch) return;
+      await pricePositions(units, coins, () => mine === epoch);
+      if (mine === epoch) state.updatedAt = Date.now();
     } catch (e) {
-      state.error = (e && e.message) || "Failed to load portfolio";
+      if (mine === epoch) state.error = (e && e.message) || "Failed to load portfolio";
     } finally {
       state.loading = false;
     }
@@ -258,7 +287,22 @@ window.WALLET = (function () {
     return unit.slice(0, 12) + "…";
   }
 
-  async function pricePositions(units, coins) {
+  /* If the visitor switched account inside the wallet, follow it. */
+  async function sameAccount() {
+    const api = walletApi;
+    if (!state.connected || !api) return;
+    try {
+      const [used, unused, reward] = await Promise.all([api.getUsedAddresses(), api.getUnusedAddresses().catch(() => []), api.getRewardAddresses()]);
+      if (api !== walletApi || !(used[0] || unused[0])) return;
+      state.address = toBech("addr", used[0] || unused[0]); state.stake = reward[0] ? toBech("stake", reward[0]) : null;
+    } catch (e) {
+      if (!e || e.code !== -4) return; // -4: account changed, this handle is spent
+      const w = (window.cardano || {})[state.providerKey];
+      try { if (w && (await w.isEnabled())) { walletApi = await w.enable(); await sameAccount(); } } catch (_) {}
+    }
+  }
+
+  async function pricePositions(units, coins, current) {
     const positions = [], nfts = [], adaUsd = state.adaUsd;
     if (coins > 0) positions.push({
       unit: "lovelace", ticker: "ADA", name: "Cardano", qty: coins, price: adaUsd, value: coins * adaUsd, ch24: state.adaCh24,
@@ -286,6 +330,7 @@ window.WALLET = (function () {
       }
       positions.push(out);
     }
+    if (current && !current()) return;
     positions.sort((a, b) => b.value - a.value);
     state.positions = positions;
     state.nfts = nfts;
@@ -306,6 +351,8 @@ window.WALLET = (function () {
   async function resume() {
     let key = null;
     try { key = localStorage.getItem("nd.wallet.provider"); } catch (_) {}
+    // extensions add themselves a moment after the page starts
+    for (let i = 0; key && i < 12 && !(window.cardano || {})[key]; i++) await new Promise((r) => setTimeout(r, 250));
     const w = key && (window.cardano || {})[key];
     if (w && !state.connected) {
       try { if (await w.isEnabled()) { await connect(key); return true; } } catch (_) {}
