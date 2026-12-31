@@ -47,6 +47,19 @@ test("never publish old or future data as freshly fetched", () => {
   assert.throws(() => validateSnapshot("midnight",{fetchedAt:NOW},NOW), /Only refreshable/);
 });
 
+test("price, pool and TVL files are checked before they replace a good copy", () => {
+  const unit = (i) => i.toString(16).padStart(56, "0");
+  const row = (i) => ({ id: i ? "T" + i : "ADA", ticker: "T" + i, name: "Token " + i, unit: unit(i), price: 1, ch24: 1, ch7d: null, vol: 1, mcap: 1, liq: 1, verified: true, spark: [] });
+  const rows = Array.from({ length: 60 }, (_, i) => row(i));
+  assert.ok(validateSnapshot("markets", { rows, fetchedAt: NOW }, NOW));
+  assert.ok(validateSnapshot("tokens", { rows, fetchedAt: NOW }, NOW));
+  assert.throws(() => validateSnapshot("markets", { rows: rows.slice(1), fetchedAt: NOW }, NOW), /ADA/);
+  assert.throws(() => validateSnapshot("tokens", { rows: [...rows, rows[0]], fetchedAt: NOW }, NOW), /duplicates/);
+  assert.throws(() => validateSnapshot("markets", { rows: rows.map((r) => ({ ...r, price: NaN })), fetchedAt: NOW }, NOW), /invalid/);
+  assert.throws(() => validateSnapshot("dex", { pairs: [], fetchedAt: NOW }, NOW), /empty/);
+  assert.throws(() => validateSnapshot("tvl", { history: [], protocols: [], fetchedAt: NOW }, NOW), /empty/);
+});
+
 test("visitors can distinguish fresh snapshots from stale historic data", () => {
   assert.equal(snapshotFreshness({fetchedAt:NOW-1000},NOW),"fresh");
   assert.equal(snapshotFreshness({fetchedAt:NOW-40*60*60_000},NOW),"stale");

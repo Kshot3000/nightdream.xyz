@@ -1,5 +1,5 @@
 #!/bin/bash
-# Refresh NightDream data snapshots (data/snapshots/) from Koios/NightForge.
+# Refresh NightDream data snapshots (data/snapshots/) from every feed.
 # Designed to run every 6h next to the hourly improvement loop on the same
 # tree: it never rebases or commits while another session has uncommitted
 # non-snapshot work, and it only ever commits data/snapshots/.

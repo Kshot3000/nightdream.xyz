@@ -7,15 +7,46 @@ const finiteNonNegative = (n) => typeof n === "number" && Number.isFinite(n) && 
 const ageOk = (at, now) => Number.isSafeInteger(at)
   && at <= now + 5 * 60_000 && at >= now - 60 * 60_000;
 
+const text = (v, max) => typeof v === "string" && v.length > 0 && v.length <= max;
+const orNull = (v, test) => v == null || test(v);
+const finite = (n) => typeof n === "number" && Number.isFinite(n);
+function each(list, min, max, label, test) {
+  if (!Array.isArray(list) || list.length < min || list.length > max) throw new Error(label + " list is empty, truncated or oversized");
+  if (!list.every((x) => x && test(x))) throw new Error(label + " list contains invalid entries");
+}
+const priced = (r) => text(r.id, 130) && text(r.ticker, 24) && text(r.name, 90) && typeof r.unit === "string"
+  && finite(r.price) && r.price > 0 && ["ch24", "ch7d"].every((k) => orNull(r[k], finite))
+  && ["vol", "mcap", "liq"].every((k) => orNull(r[k], finiteNonNegative));
+/* Datasets with a flat shape */
+const CHECKS = {
+  markets: (s) => {
+    each(s.rows, 25, 400, "Market", (r) => priced(r) && Array.isArray(r.spark));
+    if (!s.rows.some((r) => r.id === "ADA")) throw new Error("Market list has no ADA row");
+  },
+  tokens: (s) => {
+    each(s.rows, 50, 1000, "Token", (r) => priced(r) && /^[0-9a-f]{56,120}$/.test(r.unit) && typeof r.verified === "boolean");
+    if (new Set(s.rows.map((r) => r.unit)).size !== s.rows.length) throw new Error("Token list contains duplicates");
+  },
+  dex: (s) => each(s.pairs, 5, 300, "Pool", (p) => text(p.dex, 40) && text(p.pair, 60) && finiteNonNegative(p.liq) && finiteNonNegative(p.vol24)),
+  trades: (s) => each(s.rows, 1, 300, "Trade", (t) => Number.isSafeInteger(t.at) && /^[0-9a-f]{64}$/i.test(t.tx) && typeof t.buy === "boolean" && text(t.pair, 60) && finiteNonNegative(t.usd)),
+  tvl: (s) => {
+    each(s.history, 100, 10000, "TVL history", (p) => Number.isSafeInteger(p.t) && finiteNonNegative(p.v));
+    each(s.protocols, 5, 100, "Protocol", (p) => text(p.name, 60) && finiteNonNegative(p.tvl));
+  },
+  assets: (s) => each(s.assets && Object.entries(s.assets), 10, 400, "Asset", ([unit, a]) => /^[0-9a-f]{56,120}$/.test(unit) && a && typeof a.total_supply === "string"),
+};
+
 export function validateSnapshot(name, snapshot, now = Date.now()) {
-  if (!["pools", "governance"].includes(name)) {
-    throw new Error("Only refreshable Koios snapshot types may be published");
+  if (!["pools", "governance", ...Object.keys(CHECKS)].includes(name)) {
+    throw new Error("Only refreshable snapshot types may be published");
   }
   if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)
       || !ageOk(snapshot.fetchedAt, now)) {
     throw new Error(name + " snapshot has an invalid or non-current fetch timestamp");
   }
-  if (name === "pools") {
+  if (CHECKS[name]) {
+    CHECKS[name](snapshot);
+  } else if (name === "pools") {
     if (!Array.isArray(snapshot.rows) || snapshot.rows.length < 25 || snapshot.rows.length > 150) {
       throw new Error("Pool snapshot is empty, truncated or oversized");
     }

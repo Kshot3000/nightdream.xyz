@@ -6,7 +6,9 @@ The site is **LIVE with AdSense** (verified 2026-09-27).
 - AdSense script tag + `google-adsense-account` meta tag are in `<head>` (index.html).
 - `ads.txt` at root: `google.com, pub-3316742664595468, DIRECT, f08c47fec0942fa0`
 - `js/ads.js` fills the slots below automatically (it skips injecting the library
-  tag since `<head>` already has it — never load it twice).
+  tag since `<head>` already has it — never load it twice). A slot is requested only
+  once its page is open, because AdSense can't size a hidden slot, and it takes no
+  space when no ad comes back.
 
 ## Slots (all CLS-safe)
 

@@ -25,26 +25,42 @@
     "ft-top": "6027027266",
   };
 
+  function fill(el) {
+    var key = el.getAttribute("data-ad");
+    var ins = document.createElement("ins");
+    ins.className = "adsbygoogle";
+    ins.style.display = "block";
+    ins.setAttribute("data-ad-client", ADS_CLIENT);
+    if (AD_UNITS[key]) ins.setAttribute("data-ad-slot", AD_UNITS[key]);
+    ins.setAttribute("data-ad-format", "auto");
+    ins.setAttribute("data-full-width-responsive", "true");
+    var label = document.createElement("span");
+    label.className = "ad-label";
+    label.textContent = "Advertisement";
+    el.appendChild(label);
+    el.appendChild(ins);
+    el.classList.add("ad-live");
+    // No ad came back: give the space back instead of leaving an empty box.
+    new MutationObserver(function () {
+      el.classList.toggle("ad-none", ins.getAttribute("data-ad-status") === "unfilled");
+    }).observe(ins, { attributes: true, attributeFilter: ["data-ad-status"] });
+    try { (window.adsbygoogle = window.adsbygoogle || []).push({}); } catch (e) {}
+  }
+
+  /* Fill a slot only once its page is open. AdSense measures the slot when it is
+     requested, so asking while the page is hidden (width 0) always failed. */
   function setupSlots() {
-    var slots = document.querySelectorAll(".ad-slot[data-ad]");
-    if (!slots.length) return;
-    slots.forEach(function (el) {
-      var key = el.getAttribute("data-ad");
-      var ins = document.createElement("ins");
-      ins.className = "adsbygoogle";
-      ins.style.display = "block";
-      ins.setAttribute("data-ad-client", ADS_CLIENT);
-      if (AD_UNITS[key]) ins.setAttribute("data-ad-slot", AD_UNITS[key]);
-      ins.setAttribute("data-ad-format", "auto");
-      ins.setAttribute("data-full-width-responsive", "true");
-      var label = document.createElement("span");
-      label.className = "ad-label";
-      label.textContent = "Advertisement";
-      el.appendChild(label);
-      el.appendChild(ins);
-      el.classList.add("ad-live");
-      try { (window.adsbygoogle = window.adsbygoogle || []).push({}); } catch (e) {}
-    });
+    var slots = [].slice.call(document.querySelectorAll(".ad-slot[data-ad]"));
+    function sweep() {
+      slots = slots.filter(function (el) {
+        var page = el.closest(".section");
+        if (page && !page.classList.contains("visible")) return true;
+        fill(el);
+        return false;
+      });
+    }
+    sweep();
+    window.addEventListener("hashchange", function () { setTimeout(sweep, 400); });
   }
 
   function ready() {
@@ -53,7 +69,12 @@
     // here as a fallback if some page forgot it — never load it twice.
     var existing = document.querySelector(
       'script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]');
-    if (existing) { setupSlots(); return; }
+    if (existing) {
+      // Wait for the library: with an ad blocker it never loads, and no slot opens.
+      if (window.adsbygoogle && window.adsbygoogle.loaded) setupSlots();
+      else existing.addEventListener("load", setupSlots);
+      return;
+    }
 
     var s = document.createElement("script");
     s.async = true;

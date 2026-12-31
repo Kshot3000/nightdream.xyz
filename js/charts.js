@@ -1,375 +1,343 @@
-/* NightDream.xyz — lightweight canvas charts (no deps) */
+/* NightDream — animated canvas charts, no dependencies.
+   Lines draw themselves in, then morph when the range or the data changes.
+   A chart only spends frames while something is actually moving; the pulsing
+   live point is a DOM element, so an idle chart costs nothing. */
 window.NDCharts = (function () {
-  const COLORS = {
-    line: "#8b7cff",
-    line2: "#2ee6c5",
-    fill: "rgba(139,124,255,0.18)",
-    fillUp: "rgba(46,230,197,0.15)",
-    fillDown: "rgba(255,107,122,0.12)",
-    grid: "rgba(255,255,255,0.05)",
-    text: "#8b91a8",
-    up: "#2ee6c5",
-    down: "#ff6b7a",
+  "use strict";
+  const C = {
+    up: "#7fd8b0", down: "#ff8a70", moon: "#f0d79a", blue: "#8fb4ff",
+    grid: "rgba(236,233,225,.07)", text: "#a3a2b4", ink: "#f4efe4", hole: "#14151f",
   };
+  const PALETTE = ["#f0d79a", "#7fd8b0", "#8fb4ff", "#ff8a70", "#c79bdc", "#e0a06c", "#9bc7c9", "#8d8ca0"];
+  const FONT = "12px Geist, system-ui, sans-serif";
+  const reduce = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+  const easeOut = (k) => 1 - Math.pow(1 - k, 3);
+  const live = new WeakMap(); // canvas → chart state
 
+  /* Trim a {t,v} series to the last N hours of real time. Feeds return series
+     at different densities, so this goes by timestamp, never by point count. */
+  const RANGE_HOURS = { "1H": 1, "24H": 24, "7D": 168, "30D": 720, "1Y": 8760 };
   function sliceRange(series, range) {
     if (!series || !series.length) return [];
-    const n = series.length;
-    const map = { "1H": Math.max(8, Math.floor(n / 24)), "24H": Math.max(24, Math.floor(n / 7)), "7D": Math.floor(n / 2), "30D": n, "ALL": n };
-    const take = map[range] || n;
-    return series.slice(-take);
+    const hours = RANGE_HOURS[range];
+    const last = series[series.length - 1].t;
+    if (!hours || !Number.isFinite(last)) return series.slice();
+    const from = last - hours * 3600e3 * 1.02; // slack for a feed that starts a few minutes late
+    return series.filter((p) => p.t >= from);
   }
 
-  function drawLineChart(canvas, series, opts = {}) {
-    if (!canvas) return;
-    const dpr = window.devicePixelRatio || 1;
-    const w = canvas.clientWidth || 600;
-    const h = canvas.clientHeight || 260;
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
-    const ctx = canvas.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-
-    const data = sliceRange(series, opts.range || "7D");
-    const lineLabel = opts.chartLabel || "Price chart";
-    if (data.length < 2) {
-      ctx.fillStyle = COLORS.text;
-      ctx.font = "13px Inter, system-ui, sans-serif";
-      ctx.fillText("No chart data", 16, h / 2);
-      describeChart(canvas, lineLabel, null);
-      return;
-    }
-    // a11y text summary of the plotted data
-    {
-      const vals2 = data.map((d) => d.v);
-      const first = vals2[0], last = vals2[vals2.length - 1];
-      const hi = Math.max(...vals2), lo = Math.min(...vals2);
-      const chg = first ? ((last - first) / Math.abs(first)) * 100 : 0;
-      describeChart(canvas, lineLabel,
-        `Range ${opts.range || "7D"}: latest $${exactVal(last)}, ${chg >= 0 ? "up" : "down"} ${Math.abs(chg).toFixed(2)}%, high $${exactVal(hi)}, low $${exactVal(lo)}.`);
-    }
-
-    const pad = { t: 16, r: 16, b: 28, l: 52 };
-    const vals = data.map((d) => d.v);
-    let min = Math.min(...vals);
-    let max = Math.max(...vals);
-    const span = max - min || max * 0.01 || 1;
-    min -= span * 0.08;
-    max += span * 0.08;
-
-    const x0 = pad.l, y0 = pad.t, cw = w - pad.l - pad.r, ch = h - pad.t - pad.b;
-    const up = data[data.length - 1].v >= data[0].v;
-    const stroke = opts.color || (up ? COLORS.up : COLORS.down);
-    const fillCol = opts.fill || (up ? COLORS.fillUp : COLORS.fillDown);
-
-    // grid
-    ctx.strokeStyle = COLORS.grid;
-    ctx.lineWidth = 1;
-    for (let i = 0; i <= 4; i++) {
-      const y = y0 + (ch * i) / 4;
-      ctx.beginPath();
-      ctx.moveTo(x0, y);
-      ctx.lineTo(x0 + cw, y);
-      ctx.stroke();
-      const val = max - ((max - min) * i) / 4;
-      ctx.fillStyle = COLORS.text;
-      ctx.font = "11px Inter, system-ui, sans-serif";
-      ctx.textAlign = "right";
-      ctx.fillText(formatAxis(val), x0 - 8, y + 4);
-    }
-
-    function X(i) { return x0 + (cw * i) / (data.length - 1); }
-    function Y(v) { return y0 + ch * (1 - (v - min) / (max - min)); }
-
-    // fill
-    ctx.beginPath();
-    ctx.moveTo(X(0), Y(data[0].v));
-    for (let i = 1; i < data.length; i++) ctx.lineTo(X(i), Y(data[i].v));
-    ctx.lineTo(X(data.length - 1), y0 + ch);
-    ctx.lineTo(X(0), y0 + ch);
-    ctx.closePath();
-    ctx.fillStyle = fillCol;
-    ctx.fill();
-
-    // line
-    ctx.beginPath();
-    ctx.moveTo(X(0), Y(data[0].v));
-    for (let i = 1; i < data.length; i++) ctx.lineTo(X(i), Y(data[i].v));
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 2;
-    ctx.lineJoin = "round";
-    ctx.stroke();
-
-    // end dot
-    const lx = X(data.length - 1), ly = Y(data[data.length - 1].v);
-    ctx.beginPath();
-    ctx.arc(lx, ly, 3.5, 0, Math.PI * 2);
-    ctx.fillStyle = stroke;
-    ctx.fill();
-
-    if (opts.crosshair !== false) {
-      canvas.onmousemove = (e) => {
-        const rect = canvas.getBoundingClientRect();
-        const mx = e.clientX - rect.left;
-        const idx = Math.round(((mx - x0) / cw) * (data.length - 1));
-        if (idx < 0 || idx >= data.length) return;
-        drawLineChart(canvas, series, { ...opts, _hover: idx });
-        if (opts.onHover) opts.onHover(data[idx], idx);
-      };
-      canvas.onmouseleave = () => {
-        drawLineChart(canvas, series, { ...opts, _hover: null });
-        if (opts.onHover) opts.onHover(null);
-      };
-    }
-
-    if (opts._hover != null && data[opts._hover]) {
-      const i = opts._hover;
-      const hx = X(i), hy = Y(data[i].v);
-      ctx.strokeStyle = "rgba(255,255,255,0.2)";
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(hx, y0);
-      ctx.lineTo(hx, y0 + ch);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.beginPath();
-      ctx.arc(hx, hy, 4, 0, Math.PI * 2);
-      ctx.fillStyle = "#fff";
-      ctx.fill();
-    }
+  function axis(v) {
+    const a = Math.abs(v);
+    if (a >= 1e9) return "$" + (v / 1e9).toFixed(2) + "B";
+    if (a >= 1e6) return "$" + (v / 1e6).toFixed(1) + "M";
+    if (a >= 1e3) return "$" + (v / 1e3).toFixed(1) + "K";
+    if (a >= 1) return "$" + v.toFixed(2);
+    if (!a) return "$0";
+    return "$" + (a < 1e-6 ? v.toExponential(1) : Number(v.toPrecision(3)).toFixed(Math.min(10, 2 - Math.floor(Math.log10(a)))));
   }
-
-  function formatAxis(v) {
-    if (Math.abs(v) >= 1e6) return (v / 1e6).toFixed(1) + "M";
-    if (Math.abs(v) >= 1000) return (v / 1000).toFixed(1) + "K";
-    if (Math.abs(v) < 0.001 && v !== 0) return v.toExponential(1);
-    if (Math.abs(v) < 1) return v.toFixed(4);
-    return v.toFixed(2);
-  }
-
-  /* a11y: give every canvas chart a text equivalent for screen readers.
-     Values are exact (never abbreviated) so the label carries real information. */
-  function exactVal(v) {
+  function exact(v) {
     if (v == null || !isFinite(v)) return "—";
-    const av = Math.abs(v);
-    if (av >= 1000) return v.toLocaleString("en-US", { maximumFractionDigits: 2 });
-    if (av >= 1) return v.toFixed(2);
-    if (av > 0 && av < 0.0001) return v.toExponential(2);
-    return String(+v.toPrecision(4));
+    const a = Math.abs(v);
+    if (a >= 1) return "$" + v.toLocaleString("en-US", { maximumFractionDigits: a >= 1000 ? 0 : 2, minimumFractionDigits: a >= 1000 ? 0 : 2 });
+    return a > 0 && a < 1e-7 ? "$" + v.toExponential(3) : "$" + Number(v.toPrecision(5)).toLocaleString("en-US", { maximumFractionDigits: 12 });
   }
-  function describeChart(canvas, label, summary) {
-    if (!canvas) return;
+  function timeLabel(t, spanMs) {
+    const d = new Date(t);
+    if (spanMs <= 36 * 3600e3) return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    if (spanMs > 200 * 86400e3) return d.toLocaleDateString(undefined, { month: "short", year: "2-digit" });
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+  const fullTime = (t, spanMs) => new Date(t).toLocaleString(undefined, spanMs > 100 * 86400e3
+    ? { year: "numeric", month: "short", day: "numeric" } : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+  /* a11y: every canvas carries a text equivalent */
+  function describe(canvas, label, summary) {
     canvas.setAttribute("role", "img");
     canvas.setAttribute("aria-label", summary ? `${label}. ${summary}` : `${label}. No data available.`);
   }
 
-  function drawBars(canvas, items, opts = {}) {
-    if (!canvas || !items) return;
-    const dpr = window.devicePixelRatio || 1;
-    const w = canvas.clientWidth || 400;
-    const h = canvas.clientHeight || 160;
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
+  function prep(canvas) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = canvas.clientWidth || 600, h = canvas.clientHeight || 260;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    }
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
+    ctx.font = FONT;
+    return { ctx, w, h };
+  }
+  function noData(canvas, label) {
+    const { ctx, w, h } = prep(canvas);
+    ctx.fillStyle = C.text; ctx.textAlign = "center";
+    ctx.fillText("No price history for this range", w / 2, h / 2);
+    describe(canvas, label, null);
+    overlay(canvas).hide();
+  }
 
-    const pad = { t: 8, r: 12, b: 8, l: 72 };
-    const max = Math.max(...items.map((i) => i.pct || i.value || 0), 1);
-    const rowH = (h - pad.t - pad.b) / items.length;
+  /* Tooltip + live dot, placed over the canvas */
+  function overlay(canvas) {
+    const wrap = canvas.parentElement;
+    let tip = wrap.querySelector(".chart-tip"), dot = wrap.querySelector(".chart-dot");
+    if (!tip) {
+      tip = document.createElement("div"); tip.className = "chart-tip"; tip.hidden = true;
+      dot = document.createElement("i"); dot.className = "chart-dot"; dot.hidden = true;
+      wrap.append(tip, dot);
+    }
+    return {
+      tip, dot,
+      hide() { tip.hidden = true; dot.hidden = true; },
+      show(x, w, main, sub, cls) {
+        tip.replaceChildren();
+        const b = document.createElement("strong"), s = document.createElement("span");
+        b.textContent = main; s.textContent = sub; if (cls) b.className = cls;
+        tip.append(b, s); tip.hidden = false;
+        const tw = tip.offsetWidth;
+        tip.style.left = Math.max(4, Math.min(w - tw - 4, x - tw / 2)) + "px";
+      },
+    };
+  }
 
-    items.forEach((item, i) => {
-      const y = pad.t + i * rowH + 4;
-      const bh = rowH - 10;
-      const val = item.pct != null ? item.pct : item.value;
-      const bw = ((w - pad.l - pad.r) * val) / max;
-      ctx.fillStyle = COLORS.text;
-      ctx.font = "11px Inter, system-ui, sans-serif";
-      ctx.textAlign = "right";
-      ctx.fillText(item.label || item.name, pad.l - 8, y + bh / 2 + 4);
-      const grad = ctx.createLinearGradient(pad.l, 0, pad.l + bw, 0);
-      grad.addColorStop(0, "#8b7cff");
-      grad.addColorStop(1, "#2ee6c5");
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      roundRect(ctx, pad.l, y, Math.max(bw, 2), bh, 4);
-      ctx.fill();
-      ctx.fillStyle = "#e9ebf5";
-      ctx.textAlign = "left";
-      ctx.fillText((item.pct != null ? (+item.pct).toFixed(1) + "%" : String(val)), pad.l + bw + 6, y + bh / 2 + 4);
-    });
-    // a11y text summary of the bars
-    {
-      const top = items.slice(0, 5).map((i) =>
-        `${i.label || i.name || "item"} ${(i.pct != null ? i.pct.toFixed(1) + "%" : String(i.value))}`);
-      describeChart(canvas, opts.chartLabel || "Bar chart",
-        items.length ? `Top entries: ${top.join(", ")}.` : null);
+  function animate(st, ms, step) {
+    cancelAnimationFrame(st.raf);
+    if (reduce.matches || document.hidden) { step(1); return; }
+    const t0 = performance.now();
+    const tick = (now) => {
+      const k = Math.min(1, (now - t0) / ms);
+      step(easeOut(k));
+      if (k < 1) st.raf = requestAnimationFrame(tick);
+    };
+    st.raf = requestAnimationFrame(tick);
+  }
+
+  /* Pointer handling shared by line and candle charts. pan-y keeps vertical
+     page scrolling working when a finger lands on a chart. */
+  function bindHover(canvas, st) {
+    if (st.bound) return;
+    st.bound = true;
+    canvas.style.touchAction = "pan-y";
+    const move = (e) => {
+      const x = e.clientX - canvas.getBoundingClientRect().left;
+      const i = st.pick ? st.pick(x) : -1;
+      if (i === st.hover) return;
+      st.hover = i; st.paint(1);
+    };
+    const leave = () => { st.hover = -1; overlay(canvas).tip.hidden = true; st.paint && st.paint(1); };
+    canvas.addEventListener("pointermove", move);
+    canvas.addEventListener("pointerdown", move);
+    canvas.addEventListener("pointerleave", leave);
+    canvas.addEventListener("pointercancel", leave);
+    let first = true;
+    new ResizeObserver(() => { if (first) { first = false; return; } if (st.paint && canvas.clientWidth) st.paint(1); }).observe(canvas);
+  }
+  function stateOf(canvas) {
+    let st = live.get(canvas);
+    if (!st) { st = { hover: -1, raf: 0 }; live.set(canvas, st); }
+    return st;
+  }
+
+  function valueGrid(ctx, x0, y0, cw, ch, min, max, ticks) {
+    ctx.lineWidth = 1; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    for (let i = 0; i <= ticks; i++) {
+      const y = Math.round(y0 + (ch * i) / ticks) + 0.5;
+      ctx.strokeStyle = C.grid;
+      ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + cw, y); ctx.stroke();
+      ctx.fillStyle = C.text;
+      ctx.fillText(axis(max - ((max - min) * i) / ticks), x0 + cw + 13, y);
     }
   }
 
-  function roundRect(ctx, x, y, w, h, r) {
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
+  const N = 180; // samples used while morphing
+  function sampleAt(data, k) {
+    const f = k * (data.length - 1), i = Math.floor(f), a = data[i], b = data[Math.min(i + 1, data.length - 1)];
+    return a.v + (b.v - a.v) * (f - i);
   }
 
-  function drawDonut(canvas, slices, opts = {}) {
-    if (!canvas || !slices) { describeChart(canvas, opts.chartLabel || "Donut chart", null); return; }
-    // a11y text summary of the slices
-    {
-      const top = slices.slice(0, 5).map((s) => `${s.label} ${(+s.pct).toFixed(1)}%`);
-      describeChart(canvas, opts.chartLabel || "Donut chart",
-        slices.length ? `Largest shares: ${top.join(", ")}.` : null);
-    }
-    const dpr = window.devicePixelRatio || 1;
-    const w = canvas.clientWidth || 180;
-    const h = canvas.clientHeight || 180;
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
-    const ctx = canvas.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    const cx = w / 2, cy = h / 2, r = Math.min(w, h) / 2 - 8;
-    const total = slices.reduce((s, x) => s + x.pct, 0) || 1;
-    const palette = ["#8b7cff", "#2ee6c5", "#ffb020", "#ff6b7a", "#5b8cff", "#c084fc", "#34d399", "#94a3b8"];
-    let ang = -Math.PI / 2;
-    slices.forEach((sl, i) => {
-      const a = (sl.pct / total) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.arc(cx, cy, r, ang, ang + a);
-      ctx.closePath();
-      ctx.fillStyle = palette[i % palette.length];
-      ctx.fill();
-      ang += a;
-    });
-    ctx.beginPath();
-    ctx.arc(cx, cy, r * 0.58, 0, Math.PI * 2);
-    ctx.fillStyle = "#11131d";
-    ctx.fill();
-  }
-
-
-  /* OHLC candlesticks: candles = [{t,o,h,l,c}] */
-  function drawCandles(canvas, candles, opts = {}) {
+  /* series: [{t,v}] · opts: { range, color, chartLabel, zero, live, onHover } */
+  function drawLineChart(canvas, series, opts) {
     if (!canvas) return;
-    const dpr = window.devicePixelRatio || 1;
-    const w = canvas.clientWidth || 600;
-    const h = canvas.clientHeight || 260;
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
-    const ctx = canvas.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    if (!candles || candles.length < 2) {
-      ctx.fillStyle = COLORS.text;
-      ctx.font = "13px Inter, system-ui, sans-serif";
-      ctx.fillText("No candle data", 16, h / 2);
-      describeChart(canvas, opts.chartLabel || "Price chart", null);
-      return;
-    }
-    const data = candles.slice(-120);
-    // a11y text summary of the plotted candles
-    {
-      const first = data[0], last = data[data.length - 1];
-      const hi = Math.max(...data.map((c) => c.h));
-      const lo = Math.min(...data.map((c) => c.l));
-      const chg = first.o ? ((last.c - first.o) / Math.abs(first.o)) * 100 : 0;
-      describeChart(canvas, opts.chartLabel || "Price chart",
-        `${data.length} candles, range ${opts.range || "30D"}: opened $${exactVal(first.o)}, closed $${exactVal(last.c)}, ${chg >= 0 ? "up" : "down"} ${Math.abs(chg).toFixed(2)}%, high $${exactVal(hi)}, low $${exactVal(lo)}.`);
-    }
-    const pad = { t: 16, r: 16, b: 28, l: 56 };
+    opts = opts || {};
+    const label = opts.chartLabel || "Price chart";
+    const data = sliceRange(series, opts.range);
+    const st = stateOf(canvas);
+    if (data.length < 2) { st.shape = null; st.paint = null; noData(canvas, label); return; }
+    const first = data[0], last = data[data.length - 1], span = last.t - first.t;
+    let min = Infinity, max = -Infinity;
+    for (const d of data) { if (d.v < min) min = d.v; if (d.v > max) max = d.v; }
+    const chg = first.v ? ((last.v - first.v) / Math.abs(first.v)) * 100 : 0;
+    describe(canvas, label, `Range ${opts.range || "all"}: latest ${exact(last.v)}, ${chg >= 0 ? "up" : "down"} ${Math.abs(chg).toFixed(2)}%, high ${exact(max)}, low ${exact(min)}.`);
+    const padV = (max - min || Math.abs(max) * 0.02 || 1) * 0.1;
+    min = opts.zero ? 0 : min - padV; max += padV;
+    const color = opts.color || (last.v >= first.v ? C.up : C.down);
+
+    // where the line stands now → where it is going
+    const from = st.shape, to = { min, max, v: Array.from({ length: N }, (_, i) => sampleAt(data, i / (N - 1))) };
+    const entering = !from;
+    st.shape = to; st.hover = -1;
+    const ov = overlay(canvas);
+
+    st.paint = (k) => {
+      const { ctx, w, h } = prep(canvas);
+      const x0 = 2, y0 = 12, cw = w - axisPad(ctx, min, max), ch = h - 42;
+      const mn = entering ? min : from.min + (min - from.min) * k, mx = entering ? max : from.max + (max - from.max) * k;
+      valueGrid(ctx, x0, y0, cw, ch, mn, mx, h < 200 ? 2 : 4);
+      const Y = (v) => y0 + ch * (1 - (v - mn) / (mx - mn || 1));
+      const settled = k >= 1, n = settled ? data.length : N;
+      const X = (i) => x0 + (cw * i) / (n - 1);
+      const val = (i) => settled ? data[i].v : entering ? to.v[i] : from.v[i] + (to.v[i] - from.v[i]) * k;
+      ctx.save();
+      if (entering && !settled) { ctx.beginPath(); ctx.rect(0, 0, x0 + cw * k + 1, h); ctx.clip(); }
+      const line = new Path2D();
+      for (let i = 0; i < n; i++) i ? line.lineTo(X(i), Y(val(i))) : line.moveTo(X(i), Y(val(i)));
+      const area = new Path2D(line);
+      area.lineTo(x0 + cw, y0 + ch); area.lineTo(x0, y0 + ch); area.closePath();
+      const g = ctx.createLinearGradient(0, y0, 0, y0 + ch);
+      g.addColorStop(0, color + "52"); g.addColorStop(0.6, color + "14"); g.addColorStop(1, color + "00");
+      ctx.fillStyle = g; ctx.fill(area);
+      ctx.lineJoin = "round"; ctx.lineCap = "round";
+      ctx.strokeStyle = color + "30"; ctx.lineWidth = 7; ctx.stroke(line); // glow without a blur filter
+      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke(line);
+      ctx.restore();
+      // time axis
+      ctx.fillStyle = C.text; ctx.textBaseline = "alphabetic";
+      const ticks = Math.max(2, Math.min(6, Math.floor(cw / 100)));
+      for (let q = 0; q < ticks; q++) {
+        const i = Math.round((q * (data.length - 1)) / (ticks - 1));
+        ctx.textAlign = q === 0 ? "left" : q === ticks - 1 ? "right" : "center";
+        ctx.fillText(timeLabel(data[i].t, span), x0 + (cw * q) / (ticks - 1), h - 6);
+      }
+      // live point
+      ov.dot.hidden = !settled || opts.live === false;
+      if (settled) { ov.dot.style.cssText = `left:${x0 + cw}px;top:${Y(last.v)}px;--c:${color}`; }
+      const i = st.hover;
+      if (settled && i >= 0 && data[i]) {
+        const x = X(i), y = Y(data[i].v);
+        ctx.strokeStyle = "rgba(244,239,228,.35)"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y0 + ch); ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fillStyle = C.hole; ctx.fill();
+        ctx.strokeStyle = color; ctx.lineWidth = 2.5; ctx.stroke();
+        ov.show(x, w, exact(data[i].v), fullTime(data[i].t, span));
+      }
+      if (settled) st.pick = (px) => (px < x0 - 8 || px > x0 + cw + 12 ? -1 : Math.max(0, Math.min(data.length - 1, Math.round(((px - x0) / cw) * (data.length - 1)))));
+    };
+    st.pick = null;
+    bindHover(canvas, st);
+    ov.tip.hidden = true;
+    animate(st, entering ? 1300 : 650, st.paint);
+  }
+
+  /* OHLC candlesticks: [{t,o,h,l,c}] */
+  /* Room for the widest price label, so long small prices never touch the line. */
+  function axisPad(ctx, min, max) {
+    ctx.font = FONT;
+    return Math.ceil(Math.max(ctx.measureText(axis(min)).width, ctx.measureText(axis(max)).width, 42)) + 16;
+  }
+  function drawCandles(canvas, candles, opts) {
+    if (!canvas) return;
+    opts = opts || {};
+    const label = opts.chartLabel || "Price chart";
+    const st = stateOf(canvas), ov = overlay(canvas);
+    st.shape = null; st.hover = -1; st.pick = null;
+    if (!candles || candles.length < 2) { st.paint = null; noData(canvas, label); return; }
+    const data = candles.slice(-160);
     let min = Infinity, max = -Infinity;
     data.forEach((c) => { min = Math.min(min, c.l); max = Math.max(max, c.h); });
-    const span = max - min || max * 0.01 || 1;
-    min -= span * 0.08; max += span * 0.08;
-    const x0 = pad.l, y0 = pad.t, cw = w - pad.l - pad.r, ch = h - pad.t - pad.b;
-    const step = cw / data.length;
-    const bw = Math.max(2, Math.min(14, step * 0.62));
-    function Y(v) { return y0 + ch * (1 - (v - min) / (max - min)); }
-    // grid
-    ctx.strokeStyle = COLORS.grid; ctx.lineWidth = 1;
-    ctx.fillStyle = COLORS.text; ctx.font = "11px Inter, system-ui, sans-serif"; ctx.textAlign = "right";
-    for (let i = 0; i <= 4; i++) {
-      const y = y0 + (ch * i) / 4;
-      ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + cw, y); ctx.stroke();
-      const val = max - ((max - min) * i) / 4;
-      ctx.fillText(formatAxis(val), x0 - 8, y + 4);
-    }
-    // candles
-    data.forEach((c, i) => {
-      const x = x0 + step * (i + 0.5);
-      const up = c.c >= c.o;
-      const col = up ? COLORS.up : COLORS.down;
-      ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(x, Y(c.h)); ctx.lineTo(x, Y(c.l)); ctx.stroke();
-      const yO = Y(c.o), yC = Y(c.c);
-      const top = Math.min(yO, yC), bh = Math.max(2, Math.abs(yC - yO));
-      ctx.fillRect(x - bw / 2, top, bw, bh);
-    });
-    // time labels
-    ctx.fillStyle = COLORS.text; ctx.textAlign = "center";
-    const every = Math.ceil(data.length / 6);
-    data.forEach((c, i) => {
-      if (i % every) return;
-      const d = new Date(c.t);
-      ctx.fillText(d.toLocaleDateString(undefined, { month: "numeric", day: "numeric" }), x0 + step * (i + 0.5), h - 8);
-    });
-    // hover
-    if (opts.crosshair !== false) {
-      canvas.onmousemove = (e) => {
-        const rect = canvas.getBoundingClientRect();
-        const idx = Math.floor(((e.clientX - rect.left) - x0) / step);
-        if (idx < 0 || idx >= data.length) return;
-        drawCandles(canvas, candles, { ...opts, _hover: idx, crosshair: true });
-        if (opts.onHover) opts.onHover(data[idx]);
-      };
-      canvas.onmouseleave = () => {
-        drawCandles(canvas, candles, { ...opts, _hover: null, crosshair: true });
-        if (opts.onHover) opts.onHover(null);
-      };
-    }
-    if (opts._hover != null && data[opts._hover]) {
-      const c = data[opts._hover];
-      const x = x0 + step * (opts._hover + 0.5);
-      ctx.strokeStyle = "rgba(255,255,255,0.25)";
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y0 + ch); ctx.stroke();
-      ctx.setLineDash([]);
-    }
+    const a = data[0], z = data[data.length - 1], span = z.t - a.t, chg = a.o ? ((z.c - a.o) / a.o) * 100 : 0;
+    describe(canvas, label, `${data.length} candles, range ${opts.range || "all"}: opened ${exact(a.o)}, closed ${exact(z.c)}, ${chg >= 0 ? "up" : "down"} ${Math.abs(chg).toFixed(2)}%, high ${exact(max)}, low ${exact(min)}.`);
+    const padV = (max - min || max * 0.02 || 1) * 0.08; min -= padV; max += padV;
+    ov.dot.hidden = true; ov.tip.hidden = true;
+    st.paint = (k) => {
+      const { ctx, w, h } = prep(canvas);
+      const x0 = 2, y0 = 12, cw = w - axisPad(ctx, min, max), ch = h - 42, step = cw / data.length, bw = Math.max(1.5, Math.min(14, step * 0.64));
+      const Y = (v) => y0 + ch * (1 - (v - min) / (max - min));
+      valueGrid(ctx, x0, y0, cw, ch, min, max, h < 200 ? 2 : 4);
+      data.forEach((c, i) => {
+        const q = Math.max(0, Math.min(1, k * 1.6 - (i / data.length) * 0.6)); // left to right
+        if (!q) return;
+        const x = x0 + step * (i + 0.5), mid = Y((c.o + c.c) / 2), g = (y) => mid + (y - mid) * q;
+        ctx.globalAlpha = q * (st.hover >= 0 && st.hover !== i ? 0.55 : 1);
+        ctx.fillStyle = ctx.strokeStyle = c.c >= c.o ? C.up : C.down; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(x, g(Y(c.h))); ctx.lineTo(x, g(Y(c.l))); ctx.stroke();
+        const top = g(Math.min(Y(c.o), Y(c.c)));
+        ctx.fillRect(x - bw / 2, top, bw, Math.max(1.5, g(Math.max(Y(c.o), Y(c.c))) - top));
+      });
+      ctx.globalAlpha = 1; ctx.fillStyle = C.text; ctx.textBaseline = "alphabetic";
+      const ticks = Math.max(2, Math.min(6, Math.floor(cw / 100)));
+      for (let q = 0; q < ticks; q++) {
+        const i = Math.round((q * (data.length - 1)) / (ticks - 1));
+        ctx.textAlign = q === 0 ? "left" : q === ticks - 1 ? "right" : "center";
+        ctx.fillText(timeLabel(data[i].t, span), x0 + (cw * q) / (ticks - 1), h - 6);
+      }
+      const c = data[st.hover];
+      if (k >= 1 && c) ov.show(x0 + step * (st.hover + 0.5), w, exact(c.c),
+        `Open ${exact(c.o)}, high ${exact(c.h)}, low ${exact(c.l)}. ${fullTime(c.t, span)}`, c.c >= c.o ? "up" : "down");
+      if (k >= 1) st.pick = (px) => { const i = Math.floor((px - x0) / step); return i < 0 || i >= data.length ? -1 : i; };
+    };
+    bindHover(canvas, st);
+    animate(st, 1100, st.paint);
   }
 
-  function drawSparkline(canvas, series, up) {
+  /* slices: [{label, pct}] */
+  function drawDonut(canvas, slices, opts) {
     if (!canvas) return;
-    const dpr = window.devicePixelRatio || 1;
-    const w = canvas.clientWidth || 72;
-    const h = canvas.clientHeight || 28;
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
-    const ctx = canvas.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    if (!series || series.length < 2) return;
-    const data = series.slice(-36);
-    const vals = data.map((d) => d.v);
-    const min = Math.min(...vals);
-    const max = Math.max(...vals);
-    const span = max - min || 1;
-    const color = up ? COLORS.up : COLORS.down;
-    ctx.beginPath();
-    data.forEach((d, i) => {
-      const x = (i / (data.length - 1)) * (w - 2) + 1;
-      const y = h - 2 - ((d.v - min) / span) * (h - 4);
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    });
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
+    opts = opts || {};
+    const label = opts.chartLabel || "Share chart";
+    if (!slices || !slices.length) { describe(canvas, label, null); return; }
+    describe(canvas, label, `Largest shares: ${slices.slice(0, 5).map((s) => `${s.label} ${(+s.pct).toFixed(1)}%`).join(", ")}.`);
+    const st = stateOf(canvas), total = slices.reduce((s, x) => s + x.pct, 0) || 1;
+    animate(st, 1000, (st.paint = (k) => {
+      const { ctx, w, h } = prep(canvas), r = Math.min(w, h) / 2 - 4;
+      let ang = -Math.PI / 2;
+      slices.forEach((s, i) => {
+        const a = (s.pct / total) * Math.PI * 2 * k, gap = Math.min(0.025, a / 3);
+        ctx.beginPath(); ctx.arc(w / 2, h / 2, r, ang + gap, ang + a - gap);
+        ctx.arc(w / 2, h / 2, r * 0.7, ang + a - gap, ang + gap, true); ctx.closePath();
+        ctx.fillStyle = PALETTE[Math.min(i, PALETTE.length - 1)]; ctx.fill();
+        ang += a;
+      });
+    }));
   }
 
-  return { drawLineChart, drawBars, drawDonut, drawSparkline, drawCandles, sliceRange, COLORS };
+  /* Inline SVG sparkline: a string, so a 100-row table stays one innerHTML. */
+  function spark(values, w, h) {
+    const v = (values || []).filter(Number.isFinite);
+    if (v.length < 8) return "";
+    w = w || 104; h = h || 30;
+    const step = Math.max(1, Math.floor(v.length / 42)), pts = v.filter((_, i) => i % step === 0 || i === v.length - 1);
+    const min = Math.min(...pts), max = Math.max(...pts), span = max - min || 1;
+    const xy = pts.map((p, i) => `${((i / (pts.length - 1)) * w).toFixed(1)},${(h - 3 - ((p - min) / span) * (h - 6)).toFixed(1)}`);
+    const col = v[v.length - 1] >= v[0] ? "var(--up)" : "var(--down)";
+    return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polygon points="0,${h} ${xy.join(" ")} ${w},${h}" fill="${col}" opacity=".13"/><polyline points="${xy.join(" ")}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round" pathLength="1"/></svg>`;
+  }
+
+  /* Squarified treemap: items [{size}] → [{x,y,w,h,item}] filling w × h */
+  function treemap(items, w, h) {
+    const list = items.filter((i) => i.size > 0).sort((a, b) => b.size - a.size);
+    const total = list.reduce((s, i) => s + i.size, 0), out = [];
+    let box = { x: 0, y: 0, w, h }, i = 0;
+    const scale = (w * h) / (total || 1);
+    while (i < list.length) {
+      const side = Math.min(box.w, box.h);
+      let row = [], sum = 0, worst = Infinity;
+      while (i < list.length) {
+        const a = list[i].size * scale, s2 = sum + a;
+        const big = Math.max(a, ...row.map((r) => r.a)), small = Math.min(a, ...row.map((r) => r.a));
+        const ratio = Math.max((side * side * big) / (s2 * s2), (s2 * s2) / (side * side * small));
+        if (row.length && ratio > worst) break;
+        row.push({ a, item: list[i++] }); sum = s2; worst = ratio;
+      }
+      const thick = sum / side;
+      let off = 0;
+      for (const r of row) {
+        const len = r.a / thick;
+        out.push(box.w >= box.h ? { x: box.x, y: box.y + off, w: thick, h: len, item: r.item } : { x: box.x + off, y: box.y, w: len, h: thick, item: r.item });
+        off += len;
+      }
+      box = box.w >= box.h ? { x: box.x + thick, y: box.y, w: box.w - thick, h: box.h } : { x: box.x, y: box.y + thick, w: box.w, h: box.h - thick };
+    }
+    return out;
+  }
+
+  return { drawLineChart, drawCandles, drawDonut, spark, treemap, sliceRange, PALETTE, COLORS: C };
 })();
