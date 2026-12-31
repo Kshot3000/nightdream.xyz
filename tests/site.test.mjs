@@ -451,3 +451,34 @@ test("the install manifest is valid and its icons exist at the stated size", () 
   }
   assert.ok(m.icons.some((i) => i.purpose === "maskable"));
 });
+
+/* ——— The swarm behind the pages ——— */
+function swarmCtx() {
+  const ctx = { matchMedia: () => ({ matches: false }), performance: { now: () => 0 }, Float32Array };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(read("js/swarm.js"), ctx);
+  return ctx.SWARM;
+}
+test("every page has a swarm shape, and it stays finite and on screen with or without data", () => {
+  const S = swarmCtx(), routes = [...read("index.html").matchAll(/data-section="([a-z]+)"/g)].map((m) => m[1]);
+  const data = {
+    markets: [5, -3, 0, 900, -99], activity: { share: 1, beads: [{ y: 0, buy: true, w: 1 }] }, tvl: [3, 3, 3], dex: [9, 0, 1],
+    staking: [{ s: 1, over: true }, { s: 0, over: false }], governance: { yes: 0, no: 4, abstain: 0 }, token: { v: [1, 1], up: true },
+  };
+  assert.ok(routes.length >= 11);
+  for (const r of routes) for (const d of [undefined, null, data[r]]) {
+    assert.ok(S.SHAPES[r], r);
+    const make = S.SHAPES[r].make(d), R = S.rng(3);
+    for (let i = 0; i < 1500; i++) {
+      const p = make(R);
+      assert.ok(p.length === 4 && p.slice(0, 3).every((v) => Number.isFinite(v) && Math.abs(v) < 2.7) && p[3].every((c) => c >= 0 && c < 2.5), `${r}: ${p}`);
+    }
+  }
+});
+test("the governance chamber is coloured by the real split of votes", () => {
+  const S = swarmCtx(), make = S.SHAPES.governance.make({ yes: 80, no: 20, abstain: 0 }), R = S.rng(5);
+  let yes = 0, no = 0;
+  for (let i = 0; i < 6000; i++) { const c = make(R)[3]; if (c[1] > c[0] && c[1] > c[2]) yes++; else if (c[0] > c[1] * 1.6) no++; }
+  assert.ok(Math.abs(yes / (yes + no) - 0.8) < 0.03, String(yes / (yes + no)));
+});

@@ -41,7 +41,8 @@
   }
 
   /* ——— Small shared pieces ——— */
-  const letter = (ticker, cls) => `<span class="${esc(cls)}">${esc(String(ticker || "?").replace(/^\$/, "").charAt(0).toUpperCase() || "?")}</span>`;
+  const hue = (s) => [...String(s || "?")].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+  const letter = (ticker, cls) => `<span class="${esc(cls)} is-letter" style="--h:${hue(ticker)}">${esc(String(ticker || "?").replace(/^\$/, "").charAt(0).toUpperCase() || "?")}</span>`;
   function icon(t, sm) {
     const cls = "token-avatar" + (sm ? " sm" : ""), src = safeImg(t.image);
     /* No inline onerror: a broken image is swapped by the listener below, so no
@@ -170,6 +171,35 @@
       return q;
     });
   }
+  /* The swarm behind the page takes its shape from that page's own figures. */
+  function scene() {
+    const T = ND.TOKENS;
+    if (currentRoute === "markets") {
+      const top = T.filter((t) => t.verified && t.ch24 != null && t.cg).sort((a, b) => b.mcap - a.mcap).slice(0, 48).map((t) => t.ch24);
+      SWARM.show("markets", top, top.length ? "live" + ND.unit : "");
+    } else if (currentRoute === "activity") {
+      const all = Trades.list().slice(0, 60), sum = all.reduce((s, x) => s + x.usd, 0) || 1, max = Math.max(1, ...all.map((x) => x.usd));
+      const share = all.length ? all.filter((x) => x.buy).reduce((s, x) => s + x.usd, 0) / sum : .5;
+      SWARM.show("activity", { share, beads: all.slice(0, 34).map((x, i) => ({ y: 1 - (i / 17), buy: x.buy, w: Math.sqrt(x.usd / max) })) }, all.length ? Math.round(share * 8) : "");
+    } else if (currentRoute === "tvl") {
+      const h = tvlShape && tvlShape.slice(-720);
+      SWARM.show("tvl", h, h ? "live" : "");
+    } else if (currentRoute === "dex") {
+      const L = board ? board.dexes.map((d) => d.liq).sort((a, b) => b - a).slice(0, 7) : null;
+      SWARM.show("dex", L, L ? "live" : "");
+    } else if (currentRoute === "staking") {
+      const m = stake ? Math.max(...stake.rows.map((r) => r.activeStake)) : 1;
+      SWARM.show("staking", stake && stake.rows.map((r) => ({ s: r.activeStake / m, over: r.saturation > 100 })), stake ? "live" : "");
+    } else if (currentRoute === "governance") {
+      const v = { yes: 0, no: 0, abstain: 0 };
+      if (gov) gov.proposals.filter((p) => p.status === "Active" && p.tally).forEach((p) => { v.yes += p.tally.yes; v.no += p.tally.no; v.abstain += p.tally.abstain; });
+      SWARM.show("governance", v.yes + v.no ? v : null, v.yes + v.no ? "live" : "");
+    } else if (currentRoute === "token") {
+      const v = currentToken && currentToken.spark || [];
+      SWARM.show("token", v.length > 1 ? { v, up: v[v.length - 1] >= v[0] } : null, currentToken ? currentToken.id + v.length + ND.unit : "");
+    } else SWARM.show(currentRoute);
+  }
+  let tvlShape = null;
   const symFor = (t) => (ND.inAda() && t.unit !== "lovelace" ? "₳" : "$");
   function drawPrice(sel, t, range, label) {
     const cv = $(sel);
@@ -202,8 +232,9 @@
       if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
     document.title = (route === "overview" ? "NightDream.xyz: live Cardano analytics" : `${ROUTES[route][0]} | NightDream.xyz`);
+    document.body.dataset.route = route;
     ROUTES[route][1]();
-    syncToggleAria();
+    syncToggleAria(); scene();
   }
   function render() {
     const { route } = parseHash(), next = ROUTES[route] ? route : route === "main" ? currentRoute || "overview" : "overview";
@@ -229,7 +260,7 @@
   /* ——— Heatmap ——— */
   function heatColor(ch, full) {
     const k = Math.max(-1, Math.min(1, (ch || 0) / full)), m = Math.pow(Math.abs(k), 0.7);
-    const to = k >= 0 ? [40, 124, 94] : [168, 70, 52], base = [38, 39, 54];
+    const to = k >= 0 ? [18, 150, 104] : [212, 66, 52], base = [40, 43, 78];
     return `rgb(${base.map((b, i) => Math.round(b + (to[i] - b) * m)).join(",")})`;
   }
   /* Tiles keep their element between updates, so they glide to a new size. */
@@ -304,7 +335,7 @@
   function paintTrades() {
     SKY.setTrades(Trades.list());
     if (currentRoute === "overview") paintOverviewTrades();
-    if (currentRoute === "activity") paintActivity();
+    if (currentRoute === "activity") { paintActivity(); scene(); }
     if (currentRoute === "token" && currentToken) paintTokenTrades();
     paintFresh();
   }
@@ -323,6 +354,7 @@
     if (!ND.TOKENS.length) {
       const bad = ND._marketsError;
       $("#overviewStats").innerHTML = bad ? emptyBox("Prices couldn't load", "No price source answered. Check your connection.", "markets") : skelFigs(6);
+      if (!bad) $("#ovRail").innerHTML = `<span class="mover">${skel(1, 120)}</span>`.repeat(5);
       ["#ovMovers", "#ovTrending"].forEach((s) => { $(s).innerHTML = bad ? emptyBox("No data yet") : skel(6, 34); });
     } else {
       updateOverview();
@@ -344,6 +376,9 @@
       fig("Tokens tracked", T.length.toLocaleString(), ND.inAda() ? "Priced in ADA" : "Priced in US dollars");
     const real = main.filter((t) => t.vol > 500 || t.cg);
     const byCh = real.filter((t) => t.ticker !== "ADA").sort((a, b) => b.ch24 - a.ch24);
+    const card = (t) => `<a class="mover ${t.ch24 >= 0 ? "up" : "down"}" href="${tokenHref(t)}"><span class="token-cell">${icon(t, 1)}<strong>${esc(t.ticker)}</strong></span><b>${fmt.pct(t.ch24)}</b><small>${fmt.price(t)}</small>${NDCharts.spark(t.spark, 200, 74)}</a>`;
+    const drawn = byCh.filter((t) => (t.spark || []).length > 8);
+    $("#ovRail").innerHTML = drawn.slice(0, 7).flatMap((t, i) => [t, drawn[drawn.length - 1 - i]]).filter((t, i, a) => t && a.indexOf(t) === i).map(card).join("");
     $("#ovMovers").innerHTML = [...byCh.slice(0, 4), ...byCh.slice(-4)].map(moveRow).join("");
     $("#ovTrending").innerHTML = main.filter((t) => t.ticker !== "ADA").sort((a, b) => (b.vol || 0) - (a.vol || 0)).slice(0, 8).map((t) => `
       <a class="list-row" href="${tokenHref(t)}"><span class="token-cell">${icon(t, 1)}<span class="token-meta"><strong>${esc(t.ticker)}</strong><span>${esc(t.name)}</span></span></span><span class="r">${fmt.usd(t.vol)}</span></a>`).join("");
@@ -419,7 +454,7 @@
     }
     const list = filteredTokens();
     ND.refreshQuotes(list.slice(0, shown)).then((did) => { if (did && currentRoute === "markets") paintTokens(); });
-    $("#marketCount").textContent = `${list.length.toLocaleString()} Cardano tokens. Prices refresh every minute; a dimmed price hasn't traded on a live feed and shows its last saved value.`;
+    $("#marketCount").textContent = `${list.length.toLocaleString()} tokens, refreshed every minute. A dimmed price is the last one saved.`;
     more.hidden = list.length <= shown;
     $$("#marketsTable th[data-sort]").forEach((x) => (x.dataset.sort === sort.key ? x.setAttribute("aria-sort", sort.dir === 1 ? "ascending" : "descending") : x.removeAttribute("aria-sort")));
     tb.innerHTML = list.slice(0, shown).map((t, i) => `<tr data-go="${tokenHref(t)}">
@@ -453,8 +488,9 @@
       fig("Value traded", fmt.usd(tot), pairs.length + (pairs.length === 1 ? " pair" : " pairs") + " followed") +
       fig("Bought", tot ? Math.round((buy / tot) * 100) + "%" : "—", fmt.usd(buy) + " in buys", buy * 2 - tot) +
       fig("Largest trade", top ? fmt.usd(top.usd) : "—", top ? `${top.buy ? "Buy" : "Sell"} ${esc(top.pair)}` : "");
-    tb.innerHTML = list.slice(0, 120).map((x) => `<tr class="${Trades.seen.size && !Trades.seen.has(x.id) ? "is-new" : ""}">
-      <td title="${esc(new Date(x.at).toLocaleString())}">${fmt.timeAgo(x.at)}</td><td class="${x.buy ? "up" : "down"}">${x.buy ? "Buy" : "Sell"}</td><td><strong>${esc(x.pair)}</strong></td>
+    const most = Math.log10(1 + (top ? top.usd : 1));
+    tb.innerHTML = list.slice(0, 120).map((x) => `<tr style="--w:${((Math.log10(1 + x.usd) / most) * 100).toFixed(0)}%" class="${x.buy ? "buy" : "sell"} ${Trades.seen.size && !Trades.seen.has(x.id) ? "is-new" : ""}">
+      <td title="${esc(new Date(x.at).toLocaleString())}">${fmt.timeAgo(x.at)}</td><td class="${x.buy ? "up" : "down"}">${x.buy ? "Buy" : "Sell"}</td><td><a class="plain" href="https://cardanoscan.io/transaction/${esc(x.tx)}" target="_blank" rel="noopener"><strong>${esc(x.pair)}</strong></a></td>
       <td class="num">${fmt.usd(x.usd)}</td><td class="num">${qty(x.amount)}</td><td class="num">${fmt.usd(x.price)}</td><td>${dexCell(x.dex)}</td>
       <td>${/^addr1[a-z0-9]+$/.test(x.from) ? out("https://cardanoscan.io/address/" + x.from, fmt.hexShort(x.from, 8)) : "—"}</td>
       <td>${out("https://cardanoscan.io/transaction/" + x.tx, x.tx.slice(0, 10) + "…")}</td></tr>`).join("") || `<tr><td colspan="9">${emptyBox("No trades match", "Loosen the filters to see more.")}</td></tr>`;
@@ -538,7 +574,7 @@
       (ada && ada.mcap ? fig("Share of ADA's value", ((last / ada.mcap) * 100).toFixed(1) + "%", "TVL divided by market cap") : "") +
       fig("Peak", fmt.dollar(peak.v), fmt.date(peak.t));
     $("#tvlFresh").innerHTML = fresh(d.liveHistory ? Date.now() : d.fetchedAt, !d.liveHistory);
-    drawTvl(h);
+    drawTvl(h); tvlShape = h.map((p) => p.v); scene();
     const list = d.protocols || [], sum = list.reduce((s, p) => s + p.tvl, 0) || 1;
     paintHeat("#tvlHeat", list.slice(0, 26).map((p) => ({ key: p.name, size: p.tvl, ch: p.ch7d, label: p.name, href: safeUrl(p.url), title: p.name + `: ${fmt.dollar(p.tvl)}` + (p.ch7d == null ? "" : `, ${fmt.pct(p.ch7d)} in 7 days`) })), 20);
     $$("#tvlHeat a").forEach((a) => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
@@ -721,7 +757,7 @@
     $("#dexList").innerHTML = b.dexes.slice(0, 8).map((d, i) => `<div class="vol-row"><div>${dexCell(d.name)}<span>${fmt.usd(d.vol24)}</span></div>${bar((d.vol24 / (top.vol24 || 1)) * 100, "", C[Math.min(i, C.length - 1)])}</div>`).join("");
     const share = b.dexes.slice().sort((x, y) => y.liq - x.liq), head = share.slice(0, 7), rest = share.slice(7).reduce((s, d) => s + d.liq, 0);
     legend("#dexShareChart", "#dexShareLegend", head.map((d) => ({ label: d.name, v: d.liq })).concat(rest ? [{ label: "Others", v: rest }] : []), "DEX liquidity share");
-    paintPools();
+    paintPools(); scene();
   }
   function legend(cv, el, items, label) {
     const tot = items.reduce((s, x) => s + x.v, 0) || 1;
@@ -759,14 +795,14 @@
     const R = res.rows, over = R.filter((r) => r.saturation > 100).length, m = R.map((r) => r.margin).filter((x) => x != null).sort((a, b) => a - b);
     $("#stakPulse").innerHTML = fig("Stake ranked", "₳" + fmt.num(R.reduce((s, r) => s + r.activeStake, 0) / 1e6), `In ${R.length} pools`) + fig("Oversaturated", String(over), "Rewards are capped", over ? -1 : null) +
       fig("Median margin", m.length ? (m[Math.floor(m.length / 2)] * 100).toFixed(1) + "%" : "—", "Operator's share") + fig("Delegators", fmt.num(R.reduce((s, r) => s + (r.delegators || 0), 0)), "In these pools");
-    paintStaking();
+    paintStaking(); scene();
   }
   function paintStaking() {
     if (!stake) return;
     const q = $("#stakeSearch").value.trim().toLowerCase();
     const rows = sortRows(stake.rows.filter((r) => !q || [r.ticker, r.name, r.poolId].some((x) => x && x.toLowerCase().includes(q))).map((r) => ({ ...r, pool: r.ticker || r.name || r.poolId })), stakeSort.key, stakeSort.dir);
     ariaSort("#stakePoolsTable", stakeSort);
-    $("#stakePoolsTable tbody").innerHTML = rows.map((r) => `<tr><td><a class="token-cell" href="https://cardanoscan.io/pool/${esc(r.poolId)}" target="_blank" rel="noopener"><span class="token-meta"><strong>${esc(r.ticker || r.name || "No ticker")}</strong><span>${esc(r.ticker && r.name ? r.name : fmt.hexShort(r.poolId, 9))}</span></span></a></td>
+    $("#stakePoolsTable tbody").innerHTML = rows.map((r) => `<tr><td><a class="token-cell" href="https://cardanoscan.io/pool/${esc(r.poolId)}" target="_blank" rel="noopener"><span class="token-meta"><strong>${esc(r.ticker || r.name || fmt.hexShort(r.poolId, 7))}</strong><span>${esc(r.ticker && r.name ? r.name : r.ticker || r.name ? fmt.hexShort(r.poolId, 9) : "No ticker published")}</span></span></a></td>
       <td>${adaCell(r.activeStake)}</td><td>${r.saturation == null ? "—" : `<span class="${r.saturation > 100 ? "down" : ""}">${r.saturation.toFixed(1)}%</span>${bar(r.saturation, "", r.saturation > 100 ? "var(--down)" : "var(--up)")}`}</td>
       <td>${r.margin != null ? (r.margin * 100).toFixed(1) + "%" : "—"}</td><td>${adaCell(r.pledge)}</td><td>${r.delegators != null ? r.delegators.toLocaleString() : "—"}</td><td>${r.blocks != null ? r.blocks.toLocaleString() : "—"}</td></tr>`).join("") || `<tr><td colspan="7">${emptyBox("No pools match")}</td></tr>`;
   }
@@ -790,7 +826,7 @@
     gov = res;
     $("#govNote").textContent = `Cardano's on-chain proposals and the representatives voting on them. Updated ${fmt.timeAgo(res.fetchedAt)}.`;
     setSnapshotAge("govSnapAge", res.fetchedAt, res.stale);
-    paintGovernance();
+    paintGovernance(); scene();
   }
   function paintGovernance() {
     if (!gov) return;
@@ -1057,7 +1093,7 @@
 
   /* Repaint only what new prices touch, so charts, forms and scroll stay put. */
   function pricesChanged() {
-    paintTape(); paintFresh();
+    paintTape(); paintFresh(); scene();
     if (currentRoute === "overview") updateOverview();
     if (currentRoute === "markets") renderMarkets();
     if (currentRoute === "watchlist") renderWatchlist();
@@ -1068,6 +1104,13 @@
     }
   }
 
+  /* Headings arrive a letter at a time. Screen readers get the plain text. */
+  function byLetter(h) {
+    const text = h.textContent;
+    let n = 0;
+    h.setAttribute("aria-label", text);
+    h.innerHTML = text.split(" ").map((w) => `<span class="w" aria-hidden="true">${[...w].map((c) => `<i style="--i:${n++}">${esc(c)}</i>`).join("")}</span>`).join(" ");
+  }
   function paintUnit() {
     $$("[data-unit]").forEach((b) => { const on = b.dataset.unit === ND.unit; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); });
   }
@@ -1079,7 +1122,8 @@
 
   async function boot() {
     bind(); paintUnit();
-    SKY.mount($("#sky"));
+    SKY.mount($("#sky")); SWARM.mount($("#swarm"));
+    $$(".page-head h1, .sky h1").forEach(byLetter);
     show(ROUTES[parseHash().route] ? parseHash().route : "overview");
     Trades.seed();
     await ND.loadSaved();
