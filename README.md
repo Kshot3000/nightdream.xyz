@@ -1,8 +1,8 @@
 # NightDream.xyz — Cardano + Midnight Analytics Desk
 
-Live Cardano market analytics in the spirit of the late TapTools: token screener, token deep-dives with
-candlestick charts, DEX liquidity analytics, real wallet portfolios (CIP-30), and a Midnight (NIGHT/DUST) desk.
+NightDream: free, no-signup Cardano and Midnight analytics. Token screener, charts, read-only CIP-30 portfolios, DEX liquidity, staking pools, governance and a NIGHT desk. Unaudited, read-only. Independent project.
 
+This project is built on the Midnight Network.
 
 **Live site:** https://nightdream.xyz/
 
