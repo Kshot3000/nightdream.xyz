@@ -215,7 +215,7 @@ window.WALLET = (function () {
     try {
       const ada = await window.LIVE.adaPrice();
       state.adaUsd = ada ? ada.price : 0;
-      state.adaCh24 = ada ? ada.ch24 : null;
+      state.adaCh24 = ada ? window.ND.rel(ada.ch24) : null;
       const list = sources();
       const got = await Promise.all(list.map((a) => window.LIVE.walletBalance(a)));
       const units = new Map(); // unit → { qty, known, … }
@@ -279,7 +279,7 @@ window.WALLET = (function () {
         /* A pool with almost no liquidity can quote any price, so it must not
            set the value of someone's holdings. */
         if (t && t.cg) { out.price = t.price; out.ch24 = t.ch24; }
-        else if (q && q.liq >= 1000) { out.price = q.price; out.ch24 = q.ch24; }
+        else if (q && q.liq >= 1000) { out.price = q.price; out.ch24 = window.ND.rel(q.ch24); }
         else if (t && t.liq >= 1000) { out.price = t.price; out.ch24 = t.ch24; }
         else if (v.price) out.price = v.price;
         out.value = out.qty * out.price;

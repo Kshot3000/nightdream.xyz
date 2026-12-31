@@ -26,20 +26,21 @@ window.NDCharts = (function () {
     return series.filter((p) => p.t >= from);
   }
 
+  let cur = "$"; // currency sign of the chart being drawn
   function axis(v) {
     const a = Math.abs(v);
-    if (a >= 1e9) return "$" + (v / 1e9).toFixed(2) + "B";
-    if (a >= 1e6) return "$" + (v / 1e6).toFixed(1) + "M";
-    if (a >= 1e3) return "$" + (v / 1e3).toFixed(1) + "K";
-    if (a >= 1) return "$" + v.toFixed(2);
-    if (!a) return "$0";
-    return "$" + (a < 1e-6 ? v.toExponential(1) : Number(v.toPrecision(3)).toFixed(Math.min(10, 2 - Math.floor(Math.log10(a)))));
+    if (a >= 1e9) return cur + (v / 1e9).toFixed(2) + "B";
+    if (a >= 1e6) return cur + (v / 1e6).toFixed(1) + "M";
+    if (a >= 1e3) return cur + (v / 1e3).toFixed(1) + "K";
+    if (a >= 1) return cur + v.toFixed(2);
+    if (!a) return cur + "0";
+    return cur + (a < 1e-6 ? v.toExponential(1) : Number(v.toPrecision(3)).toFixed(Math.min(10, 2 - Math.floor(Math.log10(a)))));
   }
   function exact(v) {
     if (v == null || !isFinite(v)) return "—";
     const a = Math.abs(v);
-    if (a >= 1) return "$" + v.toLocaleString("en-US", { maximumFractionDigits: a >= 1000 ? 0 : 2, minimumFractionDigits: a >= 1000 ? 0 : 2 });
-    return a > 0 && a < 1e-7 ? "$" + v.toExponential(3) : "$" + Number(v.toPrecision(5)).toLocaleString("en-US", { maximumFractionDigits: 12 });
+    if (a >= 1) return cur + v.toLocaleString("en-US", { maximumFractionDigits: a >= 1000 ? 0 : 2, minimumFractionDigits: a >= 1000 ? 0 : 2 });
+    return a > 0 && a < 1e-7 ? cur + v.toExponential(3) : cur + Number(v.toPrecision(5)).toLocaleString("en-US", { maximumFractionDigits: 12 });
   }
   function timeLabel(t, spanMs) {
     const d = new Date(t);
@@ -161,6 +162,7 @@ window.NDCharts = (function () {
     const label = opts.chartLabel || "Price chart";
     const data = sliceRange(series, opts.range);
     const st = stateOf(canvas);
+    cur = st.sym = opts.sym || "$";
     if (data.length < 2) { st.shape = null; st.paint = null; noData(canvas, label); return; }
     const first = data[0], last = data[data.length - 1], span = last.t - first.t;
     let min = Infinity, max = -Infinity;
@@ -178,6 +180,7 @@ window.NDCharts = (function () {
     const ov = overlay(canvas);
 
     st.paint = (k) => {
+      cur = st.sym;
       const { ctx, w, h } = prep(canvas);
       const x0 = 2, y0 = 12, cw = w - axisPad(ctx, min, max), ch = h - 42;
       const mn = entering ? min : from.min + (min - from.min) * k, mx = entering ? max : from.max + (max - from.max) * k;
@@ -239,19 +242,28 @@ window.NDCharts = (function () {
     const label = opts.chartLabel || "Price chart";
     const st = stateOf(canvas), ov = overlay(canvas);
     st.shape = null; st.hover = -1; st.pick = null;
+    cur = st.sym = opts.sym || "$";
     if (!candles || candles.length < 2) { st.paint = null; noData(canvas, label); return; }
     const data = candles.slice(-160);
     let min = Infinity, max = -Infinity;
     data.forEach((c) => { min = Math.min(min, c.l); max = Math.max(max, c.h); });
+    const maxVol = Math.max(0, ...data.map((c) => c.vol || 0));
     const a = data[0], z = data[data.length - 1], span = z.t - a.t, chg = a.o ? ((z.c - a.o) / a.o) * 100 : 0;
     describe(canvas, label, `${data.length} candles, range ${opts.range || "all"}: opened ${exact(a.o)}, closed ${exact(z.c)}, ${chg >= 0 ? "up" : "down"} ${Math.abs(chg).toFixed(2)}%, high ${exact(max)}, low ${exact(min)}.`);
     const padV = (max - min || max * 0.02 || 1) * 0.08; min -= padV; max += padV;
     ov.dot.hidden = true; ov.tip.hidden = true;
     st.paint = (k) => {
+      cur = st.sym;
       const { ctx, w, h } = prep(canvas);
-      const x0 = 2, y0 = 12, cw = w - axisPad(ctx, min, max), ch = h - 42, step = cw / data.length, bw = Math.max(1.5, Math.min(14, step * 0.64));
+      const x0 = 2, y0 = 12, cw = w - axisPad(ctx, min, max), full = h - 42, ch = maxVol ? full * 0.8 : full, step = cw / data.length, bw = Math.max(1.5, Math.min(14, step * 0.64));
       const Y = (v) => y0 + ch * (1 - (v - min) / (max - min));
       valueGrid(ctx, x0, y0, cw, ch, min, max, h < 200 ? 2 : 4);
+      if (maxVol) data.forEach((c, i) => { // volume, along the foot of the chart
+        const bh = (c.vol / maxVol) * full * 0.16 * Math.max(0, Math.min(1, k * 1.6 - (i / data.length) * 0.6));
+        ctx.globalAlpha = st.hover === i ? 0.75 : 0.34; ctx.fillStyle = c.c >= c.o ? C.up : C.down;
+        ctx.fillRect(x0 + step * (i + 0.5) - bw / 2, y0 + full - bh, bw, bh);
+      });
+      ctx.globalAlpha = 1;
       data.forEach((c, i) => {
         const q = Math.max(0, Math.min(1, k * 1.6 - (i / data.length) * 0.6)); // left to right
         if (!q) return;
@@ -271,7 +283,7 @@ window.NDCharts = (function () {
       }
       const c = data[st.hover];
       if (k >= 1 && c) ov.show(x0 + step * (st.hover + 0.5), w, exact(c.c),
-        `Open ${exact(c.o)}, high ${exact(c.h)}, low ${exact(c.l)}. ${fullTime(c.t, span)}`, c.c >= c.o ? "up" : "down");
+        `Open ${exact(c.o)}, high ${exact(c.h)}, low ${exact(c.l)}${maxVol ? `, volume ${axis(c.vol)}` : ""}. ${fullTime(c.t, span)}`, c.c >= c.o ? "up" : "down");
       if (k >= 1) st.pick = (px) => { const i = Math.floor((px - x0) / step); return i < 0 || i >= data.length ? -1 : i; };
     };
     bindHover(canvas, st);

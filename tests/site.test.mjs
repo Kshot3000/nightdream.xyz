@@ -413,3 +413,41 @@ test("app.js only looks up elements that exist", () => {
   const used = [...app.matchAll(/\$\$?\("#([A-Za-z][\w-]*)/g)].map((m) => m[1]).filter((id) => !id.endsWith("-"));
   assert.deepEqual([...new Set(used)].filter((id) => !known.has(id) && !/^(tokenRange|chartType|trackForm)/.test(id)), []);
 });
+
+/* ——— $ / ₳ switch ——— */
+test("ADA mode converts prices, measures moves against ADA and leaves ADA in dollars", () => {
+  const { ctx } = loadFull(() => ({ status: 429 }));
+  vm.runInContext(`
+    ND._cg = [
+      { id: "ada", cg: "cardano", ticker: "ADA", unit: "lovelace", price: 0.5, ch1h: 0, ch24: 10, ch7d: 0, spark: [0.4, 0.5], mcap: 1e9, vol: 1e6 },
+      { id: "x", cg: "x", ticker: "X", unit: "${"ab".repeat(30)}", price: 1, ch1h: 1, ch24: 10, ch7d: 50, spark: [0.8, 1], mcap: 1e6, vol: 1e3 },
+    ]; ND._min = [];
+    ND.setUnit("ada");`, ctx);
+  const get = (code) => vm.runInContext(code, ctx);
+  assert.equal(get("ND.fmt.usd(1)"), "₳2.00");
+  assert.equal(get("ND.fmt.dollar(1)"), "$1.00");
+  assert.equal(get('ND.fmt.price(ND.getToken("ada"))'), "$0.5000");
+  const x = get('ND.getToken("x")');
+  assert.ok(Math.abs(x.ch24) < 1e-9, "a token that rose exactly as much as ADA is flat in ADA");
+  assert.ok(Math.abs(x.ch7d - 50) < 1e-9);
+  assert.deepEqual([...x.spark], [2, 2]);
+  get('ND.setUnit("usd")');
+  assert.equal(get("ND.fmt.usd(1)"), "$1.00");
+  assert.equal(get('ND.getToken("x").ch24'), 10, "switching back restores the stored figures");
+});
+
+test("ADA mode falls back to dollars while ADA has no price", () => {
+  const { ctx } = loadFull(() => ({ status: 429 }));
+  vm.runInContext("ND._cg = []; ND._min = []; ND.setUnit('ada');", ctx);
+  assert.equal(vm.runInContext("ND.fmt.usd(3)", ctx), "$3.00");
+});
+
+test("the install manifest is valid and its icons exist at the stated size", () => {
+  const m = JSON.parse(read("manifest.webmanifest"));
+  assert.ok(m.name && m.short_name && m.start_url && m.display === "standalone");
+  for (const i of m.icons) {
+    const png = readFileSync(join(ROOT, i.src));
+    assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, i.sizes, i.src);
+  }
+  assert.ok(m.icons.some((i) => i.purpose === "maskable"));
+});
