@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="description" content="NightDream.xyz — the TapTools successor. Live Cardano token prices, trades, TVL, DEX pools, staking, governance, wallet portfolios and a Midnight desk. Free, no signup." />
-  <meta name="theme-color" content="#0d0e16" />
+  <meta name="theme-color" content="#090b1a" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="NightDream.xyz" />
   <meta property="og:title" content="NightDream.xyz — One-stop live Cardano analytics" />
@@ -26,7 +26,7 @@
   <link rel="preconnect" href="https://api.coingecko.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..700;1,6..96,400..700&family=Geist:wght@400..700&display=swap" rel="stylesheet" />
   <link rel="canonical" href="https://nightdream.xyz/" />
-  <link rel="stylesheet" href="./css/styles.css?v=20261231b" />
+  <link rel="stylesheet" href="./css/styles.css?v=20261231c" />
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3316742664595468"
      crossorigin="anonymous"></script>
   <meta name="google-adsense-account" content="ca-pub-3316742664595468" />
@@ -39,6 +39,7 @@
       <span class="muted">NightDream is a live analytics desk — prices, charts, and wallet features all run in your browser. Please enable JavaScript to continue.</span>
     </div>
   </noscript>
+  <canvas class="swarm" id="swarm" aria-hidden="true"></canvas>
   <div class="app">
     <header class="topbar">
       <a class="brand" href="#overview" aria-label="NightDream, home"><svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true"><circle cx="20" cy="17" r="11" fill="#f0d79a"/><circle cx="25.5" cy="13.5" r="9.4" fill="#0d0e16"/><path d="M6 29.5h28M11 34h18" stroke="#f0d79a" stroke-width="2" stroke-linecap="round" opacity=".8"/></svg><span>NightDream</span></a>
@@ -85,10 +86,11 @@
                 <a class="btn btn-glass" href="#portfolio">Track a wallet</a>
               </div>
             </div>
-            <p class="sky-key">Each light is a token. Above the horizon it rose today, below it fell. Further right is a larger market cap. Shooting stars are the latest trades.</p>
+            <p class="sky-key">Each light is a token. Above the horizon it rose today, below it fell. <span>Further right is a larger market cap. </span>Shooting stars are the latest trades.</p>
             <div class="sky-tip" hidden></div>
           </div>
           <div class="content">
+            <section class="rail-wrap" aria-label="Moving most today"><h2>Moving most today</h2><div class="rail" id="ovRail"></div></section>
             <div class="figures" id="overviewStats"></div>
             <div class="page-meta"><span class="freshness" id="dataFresh"></span><span id="ovFeedBadge"></span></div>
             <div class="grid two">
@@ -161,9 +163,9 @@
           <div class="page-head"><div><h1>Tokens</h1><p><span id="marketCount">Loading tokens</span> <span id="feedBadgeSlot"></span></p></div><div class="page-meta freshness" id="marketsFresh"></div></div>
           <div class="filters">
             <input type="search" id="marketSearch" aria-label="Filter tokens" placeholder="Name, ticker, policy ID or asset unit" />
-            <select id="marketCat" aria-label="Filter by token category"><option value="">All categories</option></select>
-            <label class="chk"><input type="checkbox" id="watchOnly" /> Watchlist only</label>
-            <label class="chk"><input type="checkbox" id="verifiedOnly" checked /> Verified only</label>
+            <div class="filter-row"><select id="marketCat" aria-label="Filter by token category"><option value="">All categories</option></select>
+            <label class="chk"><input type="checkbox" id="watchOnly" /> Watchlist</label>
+            <label class="chk"><input type="checkbox" id="verifiedOnly" checked /> Verified</label></div>
           </div>
           <div class="tabs" id="marketTabs">
             <button class="tab active" data-mtab="top" type="button">Largest</button>
@@ -476,15 +478,16 @@
 
 <div class="toast-host" id="toastHost" aria-live="polite"></div>
 
-  <script src="./js/tokens.js?v=20261231b"></script>
+  <script src="./js/tokens.js?v=20261231c"></script>
   <!-- optional, gitignored runtime config (see js/config.example.js); a 404 here is expected and harmless -->
   <script src="./js/config.local.js"></script>
-  <script src="./js/charts.js?v=20261231b"></script>
-  <script src="./js/live.js?v=20261231b"></script>
-  <script src="./js/data.js?v=20261231b"></script>
-  <script src="./js/wallet.js?v=20261231b"></script>
-  <script src="./js/sky.js?v=20261231b"></script>
-  <script src="./js/app.js?v=20261231b"></script>
-  <script src="./js/ads.js?v=20261231b"></script>
+  <script src="./js/charts.js?v=20261231c"></script>
+  <script src="./js/live.js?v=20261231c"></script>
+  <script src="./js/data.js?v=20261231c"></script>
+  <script src="./js/wallet.js?v=20261231c"></script>
+  <script src="./js/sky.js?v=20261231c"></script>
+  <script src="./js/swarm.js?v=20261231c"></script>
+  <script src="./js/app.js?v=20261231c"></script>
+  <script src="./js/ads.js?v=20261231c"></script>
 </body>
 </html>

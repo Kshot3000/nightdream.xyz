@@ -86,7 +86,8 @@ void main(){
   gl_FragColor = vec4(c, 1.);
 }`;
 
-  const HZ_WIDE = 0.36, HZ_TALL = 0.27; // horizon height, from the bottom
+  const HZ_WIDE = 0.36, HZ_TALL = 0.485; // horizon height, from the bottom
+  const MR_TALL = 0.118, MX_TALL = 0.68, MY_TALL = 0.335; // the moon on a phone: radius, across, above the horizon
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
   let host, glc, cv, ctx, tip, gl, U = null;
   let W = 0, H = 0, D = 1, wide = true, visible = true, raf = 0, last = 0, t0 = performance.now();
@@ -158,7 +159,7 @@ void main(){
     const hzY = H * (1 - (wide ? HZ_WIDE : HZ_TALL));
     const lo = Math.log(rows[rows.length - 1].mcap), hi = Math.log(rows[0].mcap);
     const x0 = wide ? W * 0.44 : W * 0.07, x1 = wide ? W * 0.965 : W * 0.93;
-    const upSpan = wide ? H * 0.46 : H * 0.27, dnSpan = H * (wide ? HZ_WIDE : HZ_TALL) * 0.62;
+    const upSpan = H * (wide ? 0.46 : 0.41), dnSpan = H * (wide ? HZ_WIDE * 0.62 : 0.085);
     const old = new Map(stars.map((s) => [s.t.id, s]));
     stars = rows.map((t, i) => {
       const k = hi > lo ? (Math.log(t.mcap) - lo) / (hi - lo) : 0.5;
@@ -175,8 +176,8 @@ void main(){
     });
     // label the ones people look for, then the day's biggest moves, where there is room
     // nothing is labelled across the moon's face
-    const mr = H * (wide ? 0.088 : 0.042);
-    const boxes = [{ x: W * (wide ? 0.70 : 0.86) - mr, y: hzY - H * (wide ? 0.43 : 0.672) - mr, w: mr * 2, h: mr * 2 }];
+    const mr = H * (wide ? 0.13 : MR_TALL);
+    const boxes = [{ x: W * (wide ? 0.72 : MX_TALL) - mr, y: hzY - H * (wide ? 0.42 : MY_TALL) - mr, w: mr * 2, h: mr * 2 }];
     const want = [...stars.filter((s) => s.t.ticker === "ADA" || s.t.ticker === "NIGHT"),
       ...stars.slice().sort((a, b) => Math.abs(b.t.ch24) - Math.abs(a.t.ch24)).slice(0, 14),
       ...stars.slice(0, 10)];
@@ -253,7 +254,7 @@ void main(){
       ctx.font = "600 13px Geist, system-ui, sans-serif"; const a = ctx.measureText(text + " ").width, b = ctx.measureText(sum).width;
       ctx.font = "400 12px Geist, system-ui, sans-serif"; const c = ctx.measureText(when).width, bw = Math.max(a + b, c) + 24;
       const x = Math.max(8, Math.min(W - bw - 8, to.x - bw / 2)), y = buy || !wide ? Math.max(8, to.y - 66) : Math.min(H - 52, to.y + 20); // phones keep the text under the sea clear
-      ctx.globalAlpha = show; ctx.fillStyle = "rgba(14,14,26,.8)";
+      ctx.globalAlpha = show; ctx.fillStyle = "rgba(12,13,30,.94)";
       ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, bw, 44, 11); else ctx.rect(x, y, bw, 44); ctx.fill();
       ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.font = "600 13px Geist, system-ui, sans-serif";
       ctx.fillStyle = "#f4efe4"; ctx.fillText(text, x + 12, y + 15);
@@ -275,8 +276,8 @@ void main(){
     if (gl && U) {
       gl.uniform2f(U.res, glc.width, glc.height);
       gl.uniform1f(U.t, t + 40); gl.uniform1f(U.hz, hz); gl.uniform1f(U.mood, moodNow);
-      gl.uniform1f(U.phase, phase); gl.uniform1f(U.mr, wide ? 0.088 : 0.042);
-      gl.uniform2f(U.moon, asp * (wide ? 0.70 : 0.86), wide ? 0.43 : 0.672);
+      gl.uniform1f(U.phase, phase); gl.uniform1f(U.mr, wide ? 0.13 : MR_TALL);
+      gl.uniform2f(U.moon, asp * (wide ? 0.72 : MX_TALL), wide ? 0.42 : MY_TALL);
       gl.uniform2f(U.drift, pointer.x, pointer.y);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
