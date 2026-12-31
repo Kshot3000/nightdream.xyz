@@ -186,7 +186,7 @@ void main(){
       if (s.label || n >= (wide ? 13 : 7)) continue;
       const w = s.t.ticker.length * 8 + 62, right = s.tx + 12 + w < W - 8;
       const b = { x: right ? s.tx + 8 : s.tx - 8 - w, y: s.ty - 11, w, h: 24 };
-      if (!wide && b.x < 4) continue;
+      if (!wide && (b.x < 4 || s.ty > H - 296)) continue; // never into the headline
       if (boxes.some((q) => b.x < q.x + q.w && q.x < b.x + b.w && b.y < q.y + q.h && q.y < b.y + b.h)) continue;
       boxes.push(b); s.label = right ? 1 : -1; n++;
     }
