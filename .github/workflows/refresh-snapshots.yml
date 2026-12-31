@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   refresh:
-    name: Validate and publish Koios snapshots
+    name: Validate and publish data snapshots
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -35,6 +35,9 @@ jobs:
           node-version: "20"
       - name: Refresh public Cardano datasets
         run: node scripts/koios-snapshot.mjs
+        env:
+          # Optional free CoinGecko demo key. Without it the job uses the public limit.
+          COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
       - name: Check snapshot integrity and application regressions
         run: npm test
       - name: Commit only updated datasets
@@ -44,6 +47,10 @@ jobs:
           git config user.name "nightdream-snapshots[bot]"
           git config user.email "actions@users.noreply.github.com"
           git add data/snapshots/pools.json data/snapshots/governance.json
+          # Files a failed section has never written yet are skipped.
+          for f in markets tokens dex trades tvl assets; do
+            if [ -f "data/snapshots/$f.json" ]; then git add "data/snapshots/$f.json"; fi
+          done
           if git diff --cached --quiet; then
             echo "Upstream data unchanged; no commit required"
             exit 0

@@ -1,11 +1,11 @@
 /* NightDream — shared state + formatters. Market data is LIVE (see live.js);
-   ND.TOKENS is populated from CoinGecko on boot. No demo figures anywhere. */
+   ND.TOKENS is filled from saved files, then live feeds. No demo figures anywhere. */
 window.ND = window.ND || {};
 
 ND.META = {
   live: true,
   network: "Cardano mainnet",
-  sources: ["CoinGecko", "DexScreener", "GeckoTerminal", "Koios", "MinSwap"],
+  sources: ["CoinGecko", "Minswap", "GeckoTerminal", "DexScreener", "DefiLlama", "Koios"],
 };
 
 /* Midnight economics (documented concepts — model inputs, not market data) */
@@ -24,7 +24,7 @@ ND.MIDNIGHT = {
   genFactor: 0.7143,
   timeToCapSeconds: 604815,
   generationNote: "Each NIGHT can generate up to 5 DUST. At the official rate (about 0.714 DUST per NIGHT per day) generation reaches that cap in about 7 days, then stays there until the backing NIGHT is spent.",
-  bridgeNote: "Cardano hosts NIGHT (cNIGHT); registering it lets your Midnight address generate DUST, which pays for shielded transactions. A two-way NIGHT token bridge is planned but not live on mainnet yet, so this diagram is a mental model, not a working route.",
+  bridgeNote: "Cardano hosts NIGHT (cNIGHT); registering it lets your Midnight address generate DUST, which pays for shielded transactions. Midnight is opening its token bridge in stages: Cardano to Midnight first, the way back later. Its November 2026 node release includes the first stage, but it stays off until Midnight's governance switches it on, so check midnight.network/faq before moving tokens.",
 };
 
 /* ——— Output safety ———
@@ -99,33 +99,84 @@ ND.thawSchedule = function (alloc, firstIso) {
   return out;
 };
 
-/* Live token list (filled by ND.ensureMarkets) */
+/* Live token list: CoinGecko rows (curated, richer) first, then every other
+   token Minswap indexes. Rows are keyed by on-chain unit, so a copycat with a
+   famous ticker can never take over the real token's row. */
 ND.TOKENS = [];
 ND._marketsAt = 0;
+ND._cg = []; ND._min = []; ND._minAt = 0;
 
+ND.mergeTokens = function () {
+  /* A thin pool can claim any market cap: one $7 pool priced a token at $5.8B.
+     The figure is shown only when real liquidity stands behind it. */
+  for (const r of ND._min) if (r.mcap && !(r.liq >= 1000 && r.mcap <= r.liq * 5000)) r.mcap = r.fdv = null;
+  const byUnit = new Map(ND._min.map((r) => [r.unit, r]));
+  const seen = new Set();
+  const rows = ND._cg.map((r) => {
+    seen.add(r.unit);
+    const m = byUnit.get(r.unit);
+    return { ...r, verified: true, liq: m ? m.liq : r.liq == null ? null : r.liq, decimals: m ? m.decimals : null };
+  });
+  for (const r of ND._min) if (!seen.has(r.unit)) rows.push(r);
+  ND.TOKENS = rows;
+  ND._byId = new Map(rows.map((t) => [t.id, t]));
+  return rows;
+};
+/* Saved files first: they are same-origin, instant and cost no API call. */
+ND.loadSaved = async function () {
+  const [m, t] = await Promise.all([LIVE.savedMarkets(), LIVE.savedTokens()]);
+  if (m && !ND._cg.length) { ND._cg = m; ND._marketsAt = LIVE.marketsAt(); }
+  if (t && !ND._min.length) { ND._min = t.rows; ND._minAt = t.fetchedAt; }
+  return ND.mergeTokens();
+};
 ND.ensureMarkets = async function (force) {
-  const rows = await LIVE.markets(force);
-  ND._marketsTried = true; /* at least one fetch attempt has completed */
-  if (rows && rows.length) {
-    ND.TOKENS = rows;
-    ND._marketsAt = Date.now();
-    ND._marketsError = false;
-  } else if (!ND.TOKENS.length) {
-    /* Only count as an error when there is no usable data at all;
-       a failed refresh with a stale table in place stays quiet. */
-    ND._marketsError = true;
-  }
+  const cg = await LIVE.markets(force);
+  ND._marketsTried = true;
+  if (cg && cg.length) { ND._cg = cg; ND._marketsAt = LIVE.marketsAt() || Date.now(); }
+  ND.mergeTokens();
+  ND._marketsError = !ND.TOKENS.length;
   return ND.TOKENS;
 };
-
-ND.getToken = function (id) {
-  if (!id) return null;
-  const q = String(id).toUpperCase();
-  return ND.TOKENS.find((t) => t.ticker === q || t.id === q || t.cg === String(id).toLowerCase()) || null;
+/* Live prices from the DEX feed: for rows CoinGecko doesn't cover, and for all
+   of them while CoinGecko is refusing. Resolves to true when something changed. */
+ND.coingeckoStale = () => Date.now() - ND._marketsAt > 5 * 60e3;
+ND.refreshQuotes = async function (rows) {
+  const now = Date.now(), standIn = ND.coingeckoStale();
+  const due = rows.filter((t) => (!t.cg || standIn) && t.unit && !(now - ND._asked.get(t.unit) < 55e3));
+  if (!due.length) return false;
+  due.forEach((t) => ND._asked.set(t.unit, now));
+  const [got, ada] = await Promise.all([
+    LIVE.quotes(due.map((t) => t.unit).filter((u) => u !== "lovelace")),
+    due.some((t) => t.unit === "lovelace") ? LIVE.adaPrice() : null,
+  ]);
+  if (!got.size && !ada) return false;
+  const at = Date.now();
+  const fill = (r) => {
+    const q = got.get(r.unit);
+    if (!q) return r;
+    return { ...r, price: q.price, ch1h: q.ch1h, ch24: q.ch24 == null ? r.ch24 : q.ch24, vol: q.vol, liq: q.liq || r.liq, mcap: q.mcap || r.mcap, fdv: q.fdv || r.fdv, at };
+  };
+  ND._min = ND._min.map(fill);
+  if (standIn && ND.coingeckoStale()) {
+    ND._cg = ND._cg.map((r) => {
+      if (r.unit === "lovelace") return ada ? { ...r, price: ada.price, ch24: ada.ch24, at } : r;
+      const q = got.get(r.unit);
+      // off-chain volume and supply figures stay CoinGecko's; a thin pool sets nothing
+      return q && q.top >= 1000 ? { ...r, price: q.price, ch1h: q.ch1h, ch24: q.ch24 == null ? r.ch24 : q.ch24, at } : r;
+    });
+    ND._standInAt = at;
+  }
+  ND.mergeTokens();
+  return true;
 };
-
-ND.getTokenByCg = function (cg) {
-  return ND.TOKENS.find((t) => t.cg === cg) || null;
+ND._standInAt = 0;
+ND._asked = new Map();
+/* When this row's price was read, whichever feed it came from */
+ND.priceAt = (t) => Math.max(t.at || 0, t.cg ? ND._marketsAt : ND._minAt);
+ND.getToken = function (id) {
+  if (!id || !ND._byId) return null;
+  const q = String(id);
+  return ND._byId.get(q) || ND._byId.get(q.toUpperCase()) || ND.TOKENS.find((t) => t.unit === q || (t.cg && t.cg === q.toLowerCase())) || null;
 };
 
 ND.fmt = {
@@ -135,10 +186,14 @@ ND.fmt = {
     if (Math.abs(n) >= 1e9) return "$" + (n / 1e9).toFixed(2) + "B";
     if (Math.abs(n) >= 1e6) return "$" + (n / 1e6).toFixed(2) + "M";
     if (Math.abs(n) >= 1e3) return "$" + (n / 1e3).toFixed(1) + "K";
-    if (Math.abs(n) < 0.0001) return "$" + n.toExponential(2);
-    if (Math.abs(n) < 0.01) return "$" + n.toFixed(6);
-    if (Math.abs(n) < 1) return "$" + n.toFixed(4);
-    return "$" + Number(n).toLocaleString(undefined, { maximumFractionDigits: d });
+    if (Math.abs(n) < 1) { // four significant digits, however small the price
+      const zeros = -Math.floor(Math.log10(Math.abs(n))) - 1;
+      if (zeros < 5) return "$" + n.toFixed(zeros + 4);
+      // $0.0₈3329 means eight zeros after the point, then 3329
+      const digits = Math.round(Math.abs(n) * Math.pow(10, zeros + 4));
+      return (n < 0 ? "-" : "") + "$0.0" + String(zeros).replace(/\d/g, (d) => "₀₁₂₃₄₅₆₇₈₉"[d]) + digits;
+    }
+    return "$" + Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: d });
   },
   ada(n) {
     if (n == null || Number.isNaN(n)) return "—";
