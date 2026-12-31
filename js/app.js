@@ -106,9 +106,9 @@
     const el = $(sel);
     if (!el || !t) return;
     if (!el.firstChild) el.innerHTML = "<span></span><small></small>";
-    roll(el.firstChild, t.price, (v) => fmt.usd(v));
+    roll(el.firstChild, t.price, (v) => fmt.price({ unit: t.unit, price: v }));
     el.lastChild.className = chClass(t.ch24);
-    el.lastChild.textContent = fmt.pct(t.ch24) + " in 24 hours";
+    el.lastChild.textContent = fmt.pct(t.ch24) + (ND.inAda() && t.unit !== "lovelace" ? " vs ADA, 24h" : " in 24 hours");
   }
   /* Remembers the last painted price per token so table cells can flash. */
   const lastPrice = new Map();
@@ -157,11 +157,26 @@
     const own = t.unit && t.unit !== "lovelace" ? await LIVE.unitCandles(t.unit, range) : null;
     return own || (t.cg ? LIVE.ohlc(t.cg, range) : null);
   }
+  /* A token's history in ADA: each point divided by ADA's price at that moment. */
+  async function inUnit(t, range, load) {
+    if (!ND.inAda() || t.unit === "lovelace") return load();
+    const [data, ada] = await Promise.all([load(), history(ND.getToken("ADA"), range)]);
+    if (!data || !ada || ada.length < 2) return null;
+    let k = 0;
+    return data.map((p) => {
+      while (k < ada.length - 1 && Math.abs(ada[k + 1].t - p.t) <= Math.abs(ada[k].t - p.t)) k++;
+      const q = { ...p };
+      for (const f of ["v", "o", "h", "l", "c", "vol"]) if (q[f] != null) q[f] /= ada[k].v;
+      return q;
+    });
+  }
+  const symFor = (t) => (ND.inAda() && t.unit !== "lovelace" ? "₳" : "$");
   function drawPrice(sel, t, range, label) {
     const cv = $(sel);
     if (!t || !cv) return;
-    chartInto(cv, () => history(t, range),
-      (d) => NDCharts.drawLineChart(cv, d, { range, chartLabel: label || `${t.ticker} price chart` }),
+    const sym = symFor(t);
+    chartInto(cv, () => inUnit(t, range, () => history(t, range)),
+      (d) => NDCharts.drawLineChart(cv, d, { range, sym, chartLabel: label || `${t.ticker} price chart` }),
       () => drawPrice(sel, t, range, label));
   }
 
@@ -181,7 +196,7 @@
   function show(route) {
     currentRoute = route;
     $$(".section").forEach((p) => p.classList.toggle("visible", p.dataset.section === route));
-    $$(".nav-item").forEach((a) => {
+    $$(".nav-item,.dock a").forEach((a) => {
       const on = a.dataset.route === route || (route === "token" && a.dataset.route === "markets");
       a.classList.toggle("active", on);
       if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
@@ -206,7 +221,7 @@
     const run = $("#tapeRun");
     const list = ND.TOKENS.filter((t) => t.cg && t.vol > 0).sort((a, b) => b.vol - a.vol).slice(0, 26);
     if (!list.length) return;
-    const html = list.map((t) => `<a href="${tokenHref(t)}" tabindex="-1"><b>${esc(t.ticker)}</b><span>${fmt.usd(t.price)}</span><span class="${chClass(t.ch24)}">${fmt.pct(t.ch24)}</span></a>`).join("");
+    const html = list.map((t) => `<a href="${tokenHref(t)}" tabindex="-1"><b>${esc(t.ticker)}</b><span>${fmt.price(t)}</span><span class="${chClass(t.ch24)}">${fmt.pct(t.ch24)}</span></a>`).join("");
     run.innerHTML = html + html; // the second copy makes the loop seamless
     run.style.setProperty("--dur", list.length * 4 + "s");
   }
@@ -254,17 +269,20 @@
      turn, and only while a page showing trades is open. */
   const Trades = {
     pools: null, map: new Map(), at: 0, next: 0, timer: 0, failed: false, seen: new Set(),
+    seed() {
+      return (this.seeding = this.seeding || LIVE.savedTrades().then((s) => {
+        if (!s) return;
+        s.rows.forEach((x) => this.map.has(x.id) || this.map.set(x.id, x));
+        this.savedAt = s.fetchedAt; paintTrades();
+      }));
+    },
     wanted: () => !document.hidden && (currentRoute === "overview" || currentRoute === "activity"),
     start() { if (!this.timer) this.tick(); },
     async tick() {
       this.timer = -1;
       let wait = 20e3;
       if (this.wanted()) {
-        if (!this.seeded) {
-          this.seeded = true;
-          const s = await LIVE.savedTrades();
-          if (s) { s.rows.forEach((x) => this.map.set(x.id, x)); this.savedAt = s.fetchedAt; paintTrades(); }
-        }
+        await this.seed();
         if (!this.pools || !this.pools.length) this.pools = await LIVE.tradePools();
         const p = this.pools[this.next % Math.max(1, Math.min(8, this.pools.length))];
         const got = p ? await LIVE.trades(p) : null;
@@ -284,8 +302,10 @@
   };
   RETRY.trades = () => { Trades.pools = null; Trades.next = 0; Trades.failed = false; clearTimeout(Trades.timer); Trades.timer = 0; paintTrades(); Trades.start(); };
   function paintTrades() {
+    SKY.setTrades(Trades.list());
     if (currentRoute === "overview") paintOverviewTrades();
     if (currentRoute === "activity") paintActivity();
+    if (currentRoute === "token" && currentToken) paintTokenTrades();
     paintFresh();
   }
   const qty = (n) => (n >= 1000 ? fmt.num(n) : Number(n).toLocaleString(undefined, { maximumSignificantDigits: 4 }));
@@ -320,8 +340,8 @@
     $("#overviewStats").innerHTML =
       (ada ? fig("ADA market cap", fmt.usd(ada.mcap), ada.rank ? "Rank " + ada.rank : "") + fig("ADA volume 24h", fmt.usd(ada.vol), fmt.pct(ada.ch7d) + " in 7 days", ada.ch7d) : "") +
       (night ? fig("NIGHT market cap", fmt.usd(night.mcap), night.rank ? "Rank " + night.rank : "") + fig("NIGHT volume 24h", fmt.usd(night.vol), fmt.pct(night.ch7d) + " in 7 days", night.ch7d) : "") +
-      fig("Tokens up today", `${up} of ${main.length}`, `${Math.round((up / Math.max(1, main.length)) * 100)}% of verified tokens`, up * 2 - main.length) +
-      fig("Tokens tracked", T.length.toLocaleString(), "Priced in US dollars");
+      fig("Tokens up today", `${up} of ${main.length}`, `${Math.round((up / Math.max(1, main.length)) * 100)}% of verified tokens${ND.inAda() ? ", against ADA" : ""}`, up * 2 - main.length) +
+      fig("Tokens tracked", T.length.toLocaleString(), ND.inAda() ? "Priced in ADA" : "Priced in US dollars");
     const real = main.filter((t) => t.vol > 500 || t.cg);
     const byCh = real.filter((t) => t.ticker !== "ADA").sort((a, b) => b.ch24 - a.ch24);
     $("#ovMovers").innerHTML = [...byCh.slice(0, 4), ...byCh.slice(-4)].map(moveRow).join("");
@@ -330,7 +350,7 @@
     SKY.setTokens(T.filter((t) => t.cg));
     paintTokenHeat(); paintTape(); paintFresh();
   }
-  const moveRow = (t) => `<a class="list-row" href="${tokenHref(t)}"><span class="token-cell">${icon(t, 1)}<span class="token-meta"><strong>${esc(t.ticker)}</strong><span>${fmt.usd(t.price)}</span></span></span><span class="r ${chClass(t.ch24)}">${fmt.pct(t.ch24)}</span></a>`;
+  const moveRow = (t) => `<a class="list-row" href="${tokenHref(t)}"><span class="token-cell">${icon(t, 1)}<span class="token-meta"><strong>${esc(t.ticker)}</strong><span>${fmt.price(t)}</span></span></span><span class="r ${chClass(t.ch24)}">${fmt.pct(t.ch24)}</span></a>`;
   function renderWatchPanel() {
     const items = [...watch].map(ND.getToken).filter(Boolean).slice(0, 5);
     $("#ovWatch").innerHTML = items.length ? items.map(moveRow).join("") : `<p class="muted">Star a token and it shows up here.</p>`;
@@ -358,7 +378,7 @@
     if (!d) return;
     const h = d.history, last = h[h.length - 1].v, wk = at(h, 7);
     const el = $("#ovTvlValue");
-    el.innerHTML = `<span>${fmt.usd(last)}</span><small class="${chClass(last - wk)}">${fmt.pct((last / wk - 1) * 100)} in 7 days</small>`;
+    el.innerHTML = `<span>${fmt.dollar(last)}</span><small class="${chClass(last - wk)}">${fmt.pct((last / wk - 1) * 100)} in 7 days</small>`;
     NDCharts.drawLineChart($("#ovTvlChart"), h, { range: "1Y", color: "#8fb4ff", chartLabel: "Value locked on Cardano" });
   }
 
@@ -405,7 +425,7 @@
     tb.innerHTML = list.slice(0, shown).map((t, i) => `<tr data-go="${tokenHref(t)}">
       <td>${star(t)}</td><td class="num muted">${i + 1}</td>
       <td><a class="token-cell" href="${tokenHref(t)}">${icon(t, 1)}<span class="token-meta"><strong>${esc(t.ticker)}${t.verified ? "" : ` <em class="unv">Unverified</em>`}</strong><span>${esc(t.name)}</span></span></a></td>
-      <td class="num${flash(t)}${aged(t) ? " aged" : ""}"${aged(t) ? ` title="Saved ${fmt.timeAgo(ND.priceAt(t))}"` : ""}>${fmt.usd(t.price)}</td>${pctCell(t.ch1h)}${pctCell(t.ch24)}${pctCell(t.ch7d)}
+      <td class="num${flash(t)}${aged(t) ? " aged" : ""}"${aged(t) ? ` title="Saved ${fmt.timeAgo(ND.priceAt(t))}"` : ""}>${fmt.price(t)}</td>${pctCell(t.ch1h)}${pctCell(t.ch24)}${pctCell(t.ch7d)}
       <td class="num">${fmt.usd(t.vol)}</td><td class="num">${fmt.usd(t.liq)}</td><td class="num">${fmt.usd(t.mcap)}</td><td>${NDCharts.spark(t.spark)}</td></tr>`).join("")
       || `<tr><td colspan="11">${emptyBox("No tokens match", "Try another search, category, or include unverified tokens.")}</td></tr>`;
   }
@@ -457,26 +477,29 @@
       if (cv.width !== Math.round(w * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
       const c = cv.getContext("2d");
       c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, w, h);
-      const list = this.data.slice(0, 260);
+      const small = w < 560, q = ND.inAda() ? 1 / ND._ada().price : 1, sym = q === 1 ? "$" : "₳"; // axis follows the unit switch
+      const list = this.data.slice(0, small ? 90 : 260).map((x) => (q === 1 ? x : { ...x, usd: x.usd * q }));
       if (!list.length) return;
-      const t = Date.now(), span = Math.max(20 * 60e3, t - list[Math.min(list.length - 1, 180)].at);
+      const t = Date.now(), span = Math.max(20 * 60e3, t - list[Math.min(list.length - 1, small ? 70 : 180)].at);
       const top = Math.max(1000, ...list.map((x) => x.usd)), low = Math.log10(Math.max(1, Math.min(...list.map((x) => x.usd)))), high = Math.log10(top);
       const Y = (u) => h - 46 - Math.max(0, (Math.log10(Math.max(1, u)) - low) / Math.max(0.5, high - low)) * (h - 96);
       c.font = "12px Geist, system-ui, sans-serif"; c.textAlign = "left"; c.textBaseline = "alphabetic";
       for (const v of [1, 10, 100, 1000, 10000, 100000]) if (v <= top && Math.log10(v) >= low) {
         c.strokeStyle = "rgba(236,233,225,.07)"; c.beginPath(); c.moveTo(0, Y(v)); c.lineTo(w, Y(v)); c.stroke();
-        c.fillStyle = "#a3a2b4"; c.fillText("$" + v.toLocaleString("en-US"), 0, Y(v) - 5);
+        c.fillStyle = "#a3a2b4"; c.fillText(sym + v.toLocaleString("en-US"), 0, Y(v) - 5);
       }
+      const tags = [];
       for (const x of list) {
         const px = w - 26 - ((t - x.at) / span) * (w - 80);
         if (px < 40) continue;
         if (!this.born.has(x.id)) this.born.set(x.id, now);
         const age = calm.matches ? 1 : Math.min(1, (now - this.born.get(x.id)) / 900), grow = 1 - Math.pow(1 - age, 3);
-        const r = (3 + 26 * Math.pow(x.usd / top, 0.42)) * grow, y = Y(x.usd), rgb = x.buy ? "127,216,176" : "255,138,112";
+        const r = (3 + (small ? 15 : 26) * Math.pow(x.usd / top, 0.42)) * grow, y = Y(x.usd), rgb = x.buy ? "127,216,176" : "255,138,112";
         if (age < 1) { c.strokeStyle = `rgba(${rgb},${1 - age})`; c.lineWidth = 2; c.beginPath(); c.arc(px, y, r + 42 * grow, 0, 7); c.stroke(); }
         c.fillStyle = `rgba(${rgb},.3)`; c.strokeStyle = `rgba(${rgb},.95)`; c.lineWidth = 1.3;
         c.beginPath(); c.arc(px, y, r, 0, 7); c.fill(); c.stroke();
-        if (r > 20) { c.fillStyle = "#f4efe4"; c.textAlign = "center"; c.fillText(x.pair.split("/")[0].slice(0, 7), px, y + 4); c.textAlign = "left"; }
+        if (r > (small ? 12 : 20) && !(small && tags.some((q) => Math.abs(q[0] - px) < 46 && Math.abs(q[1] - y) < 44))) {
+          tags.push([px, y]); c.fillStyle = "#f4efe4"; c.textAlign = "center"; c.fillText(x.pair.split("/")[0].slice(0, small ? 5 : 7), px, y + (small ? r + 13 : 4)); c.textAlign = "left"; }
       }
       c.fillStyle = "#a3a2b4"; c.textAlign = "right"; c.fillText("Now", w, h - 6); c.textAlign = "left"; c.fillText(fmt.timeAgo(t - span), 40, h - 6);
       if (this.born.size > 2000) this.born.clear();
@@ -509,19 +532,19 @@
     if (!d) { $("#tvlStats").innerHTML = emptyBox("TVL unavailable", "DefiLlama isn't answering right now.", "tvl"); $("#tvlTable tbody").innerHTML = ""; return; }
     const h = d.history, last = h[h.length - 1].v, peak = h.reduce((m, p) => (p.v > m.v ? p : m), h[0]), ada = ND.getToken("ADA");
     const chg = (n) => (last / at(h, n) - 1) * 100;
-    $("#tvlStats").innerHTML = fig("Value locked", fmt.usd(last), fmt.pct(chg(1)) + " in 24 hours", chg(1)) + fig("7 days", fmt.pct(chg(7)), fmt.usd(at(h, 7)) + " a week ago", chg(7)) +
-      (d.dexVol24 ? fig("DEX volume 24h", fmt.usd(d.dexVol24), d.dexVol7 ? fmt.usd(d.dexVol7) + " in 7 days" : "") : "") +
-      (d.stables ? fig("Stablecoins", fmt.usd(d.stables), "Issued on Cardano") : "") +
+    $("#tvlStats").innerHTML = fig("Value locked", fmt.dollar(last), fmt.pct(chg(1)) + " in 24 hours", chg(1)) + fig("7 days", fmt.pct(chg(7)), fmt.dollar(at(h, 7)) + " a week ago", chg(7)) +
+      (d.dexVol24 ? fig("DEX volume 24h", fmt.dollar(d.dexVol24), d.dexVol7 ? fmt.dollar(d.dexVol7) + " in 7 days" : "") : "") +
+      (d.stables ? fig("Stablecoins", fmt.dollar(d.stables), "Issued on Cardano") : "") +
       (ada && ada.mcap ? fig("Share of ADA's value", ((last / ada.mcap) * 100).toFixed(1) + "%", "TVL divided by market cap") : "") +
-      fig("Peak", fmt.usd(peak.v), fmt.date(peak.t));
+      fig("Peak", fmt.dollar(peak.v), fmt.date(peak.t));
     $("#tvlFresh").innerHTML = fresh(d.liveHistory ? Date.now() : d.fetchedAt, !d.liveHistory);
     drawTvl(h);
     const list = d.protocols || [], sum = list.reduce((s, p) => s + p.tvl, 0) || 1;
-    paintHeat("#tvlHeat", list.slice(0, 26).map((p) => ({ key: p.name, size: p.tvl, ch: p.ch7d, label: p.name, href: safeUrl(p.url), title: p.name + `: ${fmt.usd(p.tvl)}` + (p.ch7d == null ? "" : `, ${fmt.pct(p.ch7d)} in 7 days`) })), 20);
+    paintHeat("#tvlHeat", list.slice(0, 26).map((p) => ({ key: p.name, size: p.tvl, ch: p.ch7d, label: p.name, href: safeUrl(p.url), title: p.name + `: ${fmt.dollar(p.tvl)}` + (p.ch7d == null ? "" : `, ${fmt.pct(p.ch7d)} in 7 days`) })), 20);
     $$("#tvlHeat a").forEach((a) => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
     $("#tvlTable tbody").innerHTML = list.map((p, i) => `<tr><td class="num muted">${i + 1}</td>
       <td><a class="token-cell" href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener noreferrer">${icon({ ticker: p.name, image: p.logo }, 1)}<strong>${esc(p.name)}</strong></a></td>
-      <td class="muted">${esc(p.category === "Dexs" ? "DEX" : p.category)}</td><td class="num">${fmt.usd(p.tvl)}</td>${pctCell(p.ch1d)}${pctCell(p.ch7d)}<td class="num">${((p.tvl / sum) * 100).toFixed(1)}%${bar((p.tvl / list[0].tvl) * 100, "", "var(--blue)")}</td></tr>`).join("")
+      <td class="muted">${esc(p.category === "Dexs" ? "DEX" : p.category)}</td><td class="num">${fmt.dollar(p.tvl)}</td>${pctCell(p.ch1d)}${pctCell(p.ch7d)}<td class="num">${((p.tvl / sum) * 100).toFixed(1)}%${bar((p.tvl / list[0].tvl) * 100, "", "var(--blue)")}</td></tr>`).join("")
       || `<tr><td colspan="7">${emptyBox("Protocol list not saved yet", "It arrives with the next scheduled refresh.")}</td></tr>`;
   }
 
@@ -534,7 +557,7 @@
       return;
     }
     currentToken = t;
-    document.title = `${t.ticker} ${fmt.usd(t.price)} | NightDream.xyz`;
+    document.title = `${t.ticker} ${fmt.price(t)} | NightDream.xyz`;
     const seg = (id2, items, on, attr) => `<div class="seg" id="${id2}">${items.map(([v, l]) => `<button class="seg-btn ${on === v ? "active" : ""}" data-${attr}="${v}" type="button">${l}</button>`).join("")}</div>`;
     host.innerHTML = `
       <div class="token-banner">${icon(t)}<div class="mid"><h1 class="token-name">${esc(t.name)} ${star(t)}</h1>
@@ -542,32 +565,36 @@
         <select id="tokenPicker" class="token-picker" aria-label="Choose token"></select></div>
       ${t.verified ? "" : `<p class="warnline">This token isn't verified. Anyone can mint a token with any name, so check the policy ID with the project before you trade.</p>`}
       <div class="figures" id="tokenStatRow"></div>
-      <section class="panel"><div class="panel-head"><h2>Price</h2><div class="row-flex" style="margin:0">${seg("chartType", [["line", "Line"], ["candle", "Candles"]], chartType, "ctype")}${seg("tokenRange", ["24H", "7D", "30D", "1Y"].map((r) => [r, r]), ranges.tokenRange, "range")}</div></div>
+      <section class="panel price-panel"><div class="panel-head"><h2>Price</h2><div class="row-flex" style="margin:0">${seg("chartType", [["line", "Line"], ["candle", "Candles"]], chartType, "ctype")}${seg("tokenRange", ["24H", "7D", "30D", "1Y"].map((r) => [r, r]), ranges.tokenRange, "range")}</div></div>
         <div class="chart-wrap xtall"><canvas id="tokenChart"></canvas></div></section>
       <div class="grid feed-grid">
         <section class="panel"><div class="panel-head"><h2>Buyers and sellers, 24 hours</h2></div><div id="buysSells">${skel(3)}</div></section>
         <section class="panel"><div class="panel-head"><h2>On-chain</h2></div><div id="tokenOnchain">${skel(5)}</div></section>
         <section class="panel"><div class="panel-head"><h2>About</h2></div><div id="tokenAbout">${skel(5)}</div></section></div>
+      <section class="panel"><div class="panel-head"><h2>Latest trades</h2><a class="more" href="#activity">All activity</a></div><div id="tokenTrades">${skel(5, 30)}</div></section>
       <section class="panel"><div class="panel-head"><h2>Where it trades</h2></div><div class="table-wrap"><table class="data-table" id="tokenPairsTable">
         <thead><tr><th>DEX</th><th>Pair</th><th class="num">Price</th><th class="num">24h</th><th class="num">Volume 24h</th><th class="num">Liquidity</th><th class="num">Buys / sells</th><th></th></tr></thead><tbody>${skelRow(8, 4)}</tbody></table></div></section>`;
     const pick = ND.TOKENS.filter((x) => x.cg || x.id === t.id).sort((a, b) => a.ticker.localeCompare(b.ticker));
     $("#tokenPicker").innerHTML = pick.map((x) => `<option value="${esc(x.id)}"${x.id === t.id ? " selected" : ""}>${esc(x.ticker)}: ${esc(x.name)}</option>`).join("");
     $("#tokenPicker").addEventListener("change", (e) => { location.hash = "#token/" + encodeURIComponent(e.target.value); });
     ND.refreshQuotes([t]).then((did) => { if (did && currentToken && currentToken.id === t.id) updateToken(ND.getToken(t.id)); });
-    updateToken(t); paintTokenChart(); paintAbout(t); paintOnchain(t); paintPairs(t);
+    updateToken(t); paintTokenTrades(); paintTokenChart(); paintAbout(t); paintOnchain(t); paintPairs(t);
   }
+  const poolLiq = new Map(); // token id → liquidity summed over every pool on its page
   function updateToken(t) {
     currentToken = t;
+    const liq = Math.max(poolLiq.get(t.id) || 0, t.liq || 0);
     bigPrice("#tkPrice", t);
     $("#tokenStatRow").innerHTML = [["Market cap", fmt.usd(t.mcap), t.rank ? "Rank " + t.rank : ""], ["Fully diluted", fmt.usd(t.fdv), ""], ["Volume 24h", fmt.usd(t.vol), ""],
-      ...(t.liq ? [["DEX liquidity", fmt.usd(t.liq), ""]] : []), ["7 days", fmt.pct(t.ch7d), "", t.ch7d], ...(t.ath ? [["All-time high", fmt.usd(t.ath), fmt.pct((t.price / t.ath - 1) * 100) + " from it"]] : []),
+      ...(liq ? [["DEX liquidity", fmt.usd(liq), ""]] : []), ["7 days", fmt.pct(t.ch7d), "", t.ch7d], ...(t.ath ? [["All-time high", fmt.dollar(t.ath), fmt.pct((t.price / t.ath - 1) * 100) + " from it"]] : []),
       ...(t.circ ? [["Circulating", fmt.num(t.circ), t.total ? `of ${fmt.num(t.total)}` : ""]] : [])].map((a) => fig(...a)).join("");
   }
   function paintTokenChart() {
     const t = currentToken, r = ranges.tokenRange, cv = $("#tokenChart");
     if (!t || !cv) return;
     if (chartType === "line") { drawPrice("#tokenChart", t, r); return; }
-    chartInto(cv, () => candles(t, r), (d) => NDCharts.drawCandles(cv, d, { range: r, chartLabel: `${t.ticker} price chart` }), paintTokenChart);
+    const sym = symFor(t);
+    chartInto(cv, () => inUnit(t, r, () => candles(t, r)), (d) => NDCharts.drawCandles(cv, d, { range: r, sym, chartLabel: `${t.ticker} price chart` }), paintTokenChart);
   }
   async function paintAbout(t) {
     if (!t.cg) { $("#tokenAbout").innerHTML = `<div class="kv"><span>Category</span><span>${esc(t.category)}</span></div><p class="muted">CoinGecko doesn't list this token. Its price comes from Minswap's index of Cardano pools.</p>`; return; }
@@ -599,6 +626,39 @@
       <div class="kv"><span>Explorer</span>${out("https://cardanoscan.io/token/" + t.unit, "Cardanoscan")}</div>`;
     $("#tokenOnchain [data-copy]").addEventListener("click", (e) => copy(e.target.dataset.copy, "Policy ID copied"));
   }
+  /* This token's own trades: its busiest pools, read in turn while the page is
+     open, on top of whatever the main feed already holds. */
+  const tokenTrades = { id: null, pools: [], next: 0, timer: 0, asked: false };
+  function followTrades(t, pairs) {
+    paintTokenTrades();
+    if (tokenTrades.id === t.id && tokenTrades.pools.length) return;
+    clearTimeout(tokenTrades.timer);
+    // GeckoTerminal knows pools by the long on-chain id; the token must be the pair's first side to read buys the right way round
+    const pools = pairs.filter((p) => /^[0-9a-f]{56,}$/.test(p.pairAddress || "") && p.pair.toUpperCase().startsWith(t.ticker.toUpperCase() + "/") && p.vol24 > 0)
+      .sort((a, b) => (b.dex === "Minswap") - (a.dex === "Minswap") || b.vol24 - a.vol24).slice(0, 2);
+    Object.assign(tokenTrades, { id: t.id, pools, next: 0, asked: !pools.length });
+    const tick = async () => {
+      if (currentRoute !== "token" || !currentToken || currentToken.id !== t.id || !pools.length) { tokenTrades.id = null; return; }
+      if (!document.hidden) {
+        const got = await LIVE.trades(pools[tokenTrades.next++ % pools.length]);
+        tokenTrades.asked = true;
+        if (got) got.slice(0, 40).forEach((x) => Trades.map.set(x.id, x));
+        if (currentToken && currentToken.id === t.id) paintTokenTrades();
+      }
+      tokenTrades.timer = setTimeout(tick, 45e3);
+    };
+    tick(); paintTokenTrades();
+  }
+  function paintTokenTrades() {
+    const host = $("#tokenTrades"), t = currentToken;
+    if (!host || !t) return;
+    const me = t.ticker.toUpperCase(), all = Trades.list().filter((x) => t.unit === "lovelace" || x.pair.toUpperCase().split("/")[0] === me).slice(0, 12);
+    if (!all.length) { host.innerHTML = tokenTrades.asked ? emptyBox("No recent trades to show", "Trades appear here when this token's pools report them.") : skel(5, 30); return; }
+    host.innerHTML = `<div class="table-wrap"><table class="data-table"><thead><tr><th>When</th><th>Side</th><th>Pair</th><th class="num">Value</th><th class="num">Amount</th><th class="num">Price</th><th>Tx</th></tr></thead><tbody>${all.map((x) => `<tr class="${Trades.seen.size && !Trades.seen.has(x.id) ? "is-new" : ""}">
+      <td>${fmt.timeAgo(x.at)}</td><td class="${x.buy ? "up" : "down"}">${x.buy ? "Buy" : "Sell"}</td><td><strong>${esc(x.pair)}</strong></td><td class="num">${fmt.usd(x.usd)}</td><td class="num">${qty(x.amount)}</td><td class="num">${fmt.usd(x.price)}</td>
+      <td>${out("https://cardanoscan.io/transaction/" + x.tx, "View")}</td></tr>`).join("")}</tbody></table></div>`;
+    all.forEach((x) => Trades.seen.add(x.id));
+  }
   async function paintPairs(t) {
     const quick = await LIVE.dexPairsAll(t.unit, true);
     if (quick) showPairs(t, quick);
@@ -616,16 +676,19 @@
     if (!currentToken || currentToken.id !== t.id || !bs) return;
     if (!d) {
       const down = !LIVE.dexUp() && !LIVE.gtUp();
+      followTrades(t, []);
       RETRY.pairs = () => paintPairs(t);
       bs.innerHTML = down ? emptyBox("DEX feeds unavailable", "Neither feed answered.", "pairs") : emptyBox("No recent trades found");
       pt.innerHTML = `<tr><td colspan="8">${down ? emptyBox("DEX feeds unavailable", "Neither feed answered.", "pairs") : emptyBox("No DEX pairs found for this token")}</td></tr>`;
       return;
     }
+    followTrades(t, isAda ? [] : d.pairs);
+    if (!isAda) { poolLiq.set(t.id, d.pairs.reduce((s, p) => s + (p.liq || 0), 0)); updateToken(currentToken); }
     const n = d.buys + d.sells, b = n ? (d.buys / n) * 100 : 0;
     bs.innerHTML = n ? `<div class="bs-bar"><span class="bs-buy" style="width:${b}%"></span><span class="bs-sell" style="width:${100 - b}%"></span></div>
       <div class="kv"><span>Buys</span><span class="up">${d.buys.toLocaleString()}</span></div><div class="kv"><span>Sells</span><span class="down">${d.sells.toLocaleString()}</span></div>
       <div class="kv"><span>Volume in pools listed</span><span>${fmt.usd(d.vol24)}</span></div>` : isAda ? `<p class="muted">Most Cardano tokens are priced in ADA, so a buy of one is a sale of ADA. See each token's page for its buyers and sellers.</p>` : emptyBox("No buy and sell counts", "The feeds don't report them for these pools.");
-    pt.innerHTML = d.pairs.slice(0, 14).map((p) => `<tr><td>${dexCell(p.dex)}</td><td><strong>${esc(p.pair)}</strong></td><td class="num">${fmt.usd(p.priceUsd)}</td>${pctCell(p.ch24)}
+    pt.innerHTML = d.pairs.slice(0, 14).map((p) => `<tr><td>${dexCell(p.dex)}</td><td><strong>${esc(p.pair)}</strong></td><td class="num">${fmt.usd(p.priceUsd)}</td>${pctCell(ND.rel(p.ch24))}
       <td class="num">${fmt.usd(p.vol24)}</td><td class="num">${fmt.usd(p.liq)}</td><td class="num"><span class="up">${numText(p.buys24)}</span> / <span class="down">${numText(p.sells24)}</span></td><td>${p.url ? out(p.url, "View") : ""}</td></tr>`).join("");
   }
 
@@ -752,7 +815,7 @@
   }
   function updateMidnight() {
     const n = ND.getToken("NIGHT");
-    $("#nightStats").innerHTML = n ? fig("NIGHT price", fmt.usd(n.price), fmt.pct(n.ch24) + " in 24 hours", n.ch24) + fig("Market cap", fmt.usd(n.mcap), n.rank ? "Rank " + n.rank : "") + fig("Fully diluted", fmt.usd(n.fdv), "") + fig("Volume 24h", fmt.usd(n.vol), "") + fig("7 days", fmt.pct(n.ch7d), "", n.ch7d)
+    $("#nightStats").innerHTML = n ? fig("NIGHT price", fmt.price(n), fmt.pct(n.ch24) + " in 24 hours", n.ch24) + fig("Market cap", fmt.usd(n.mcap), n.rank ? "Rank " + n.rank : "") + fig("Fully diluted", fmt.usd(n.fdv), "") + fig("Volume 24h", fmt.usd(n.vol), "") + fig("7 days", fmt.pct(n.ch7d), "", n.ch7d)
       : ND._marketsTried ? emptyBox("NIGHT price unavailable", "It is retried every minute.") : skelFigs(5);
   }
   async function paintNetwork() {
@@ -792,7 +855,7 @@
     ND.refreshQuotes(list).then((did) => { if (did && currentRoute === "watchlist") renderWatchlist(); });
     $("#watchEmpty").style.display = list.length ? "none" : "block";
     $("#watchTable").hidden = !list.length;
-    $("#watchTable tbody").innerHTML = list.map((t) => `<tr data-go="${tokenHref(t)}"><td>${star(t)}</td><td><a class="token-cell" href="${tokenHref(t)}">${icon(t, 1)}<span class="token-meta"><strong>${esc(t.ticker)}</strong><span>${esc(t.name)}</span></span></a></td><td>${fmt.usd(t.price)}</td><td class="${chClass(t.ch24)}">${fmt.pct(t.ch24)}</td><td>${fmt.usd(t.vol)}</td><td>${fmt.usd(t.mcap)}</td><td>${NDCharts.spark(t.spark)}</td></tr>`).join("");
+    $("#watchTable tbody").innerHTML = list.map((t) => `<tr data-go="${tokenHref(t)}"><td>${star(t)}</td><td><a class="token-cell" href="${tokenHref(t)}">${icon(t, 1)}<span class="token-meta"><strong>${esc(t.ticker)}</strong><span>${esc(t.name)}</span></span></a></td><td>${fmt.price(t)}</td><td class="${chClass(t.ch24)}">${fmt.pct(t.ch24)}</td><td>${fmt.usd(t.vol)}</td><td>${fmt.usd(t.mcap)}</td><td>${NDCharts.spark(t.spark)}</td></tr>`).join("");
   }
 
   /* ——— Portfolio ——— */
@@ -868,7 +931,7 @@
     const score = (t) => { const k = t.ticker.toLowerCase(); return (k === q ? 0 : k.startsWith(q) ? 1 : t.name.toLowerCase().startsWith(q) ? 2 : 3) + (t.verified ? 0 : 4); };
     const toks = ND.TOKENS.filter((t) => !q || t.ticker.toLowerCase().includes(q) || t.name.toLowerCase().includes(q) || (q.length > 5 && t.unit.includes(q)));
     if (q) toks.sort((a, b) => score(a) - score(b) || (b.mcap || 0) - (a.mcap || 0));
-    const items = [...(q ? [] : pages), ...toks.slice(0, 24).map((t) => ({ label: `${t.ticker}: ${t.name}`, hint: t.verified ? fmt.usd(t.price) : "Unverified", hash: tokenHref(t) })), ...(q ? pages : [])];
+    const items = [...(q ? [] : pages), ...toks.slice(0, 24).map((t) => ({ label: `${t.ticker}: ${t.name}`, hint: t.verified ? fmt.price(t) : "Unverified", hash: tokenHref(t) })), ...(q ? pages : [])];
     $("#cmdkList").innerHTML = items.map((i, n) => `<div class="cmdk-item" role="option" id="cmdk-${n}" data-hash="${esc(i.hash)}"><span>${esc(i.label)}</span><span class="hint">${esc(i.hint)}</span></div>`).join("") || `<div class="cmdk-empty">Nothing matches</div>`;
     pickCmdk(0);
   }
@@ -902,6 +965,8 @@
     $("#sidebarOverlay").addEventListener("click", closeSidebar);
     $("#connectBtn").addEventListener("click", () => navigate("#portfolio"));
     $("#globalSearch").addEventListener("click", openCmdk);
+    $$("[data-unit]").forEach((b) => b.addEventListener("click", () => switchUnit(b.dataset.unit)));
+    $("#moreBtn").addEventListener("click", () => $("#menuBtn").click());
 
     document.addEventListener("click", (e) => {
       const b = e.target.closest(".seg-btn"), row = e.target.closest("tr[data-go]");
@@ -1003,10 +1068,20 @@
     }
   }
 
+  function paintUnit() {
+    $$("[data-unit]").forEach((b) => { const on = b.dataset.unit === ND.unit; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); });
+  }
+  function switchUnit(unit) {
+    if (unit === ND.unit) return;
+    ND.setUnit(unit); paintUnit(); paintTape(); show(currentRoute);
+    if (WALLET.state.updatedAt) WALLET.refresh().then(() => { if (currentRoute === "portfolio") WALLET_UI.render(); if (currentRoute === "overview") renderPfMini(); });
+  }
+
   async function boot() {
-    bind();
+    bind(); paintUnit();
     SKY.mount($("#sky"));
     show(ROUTES[parseHash().route] ? parseHash().route : "overview");
+    Trades.seed();
     await ND.loadSaved();
     if (ND.TOKENS.length) { paintTape(); show(currentRoute); }
     const had = ND.TOKENS.length;

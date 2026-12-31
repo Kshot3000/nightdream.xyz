@@ -191,6 +191,78 @@ void main(){
     }
   }
 
+  /* ——— Trades as shooting stars ———
+     A buy streaks up into its token's light. A sell drops from the light into
+     the sea and leaves a ripple. New trades jump the queue. */
+  let trades = [], told = new Set(), turn = 0, meteor = null, meteor0 = "", nextAt = 0;
+  function setTrades(list) {
+    trades = list.filter((x) => x.usd >= 5).slice(0, 40);
+  }
+  function launch(now) {
+    if (!trades.length || !stars.length) return;
+    let x = trades.find((t) => !told.has(t.id));
+    if (!x) { // nothing new: replay the latest ones, not the same token twice running
+      for (let i = 0; i < trades.length; i++) { x = trades[turn++ % trades.length]; if (!meteor0 || x.pair !== meteor0) break; }
+    }
+    meteor0 = x.pair;
+    told.add(x.id);
+    const names = x.pair.toUpperCase().split("/"), s = stars.find((q) => q.t.ticker.toUpperCase() === names[0]) || stars.find((q) => q.t.ticker.toUpperCase() === names[1]);
+    if (!s) return;
+    const reach = (wide ? 230 : 130) + 42 * Math.min(4, Math.log10(1 + x.usd)) * (wide ? 1 : 0.6);
+    meteor = { x, s, at: now, reach, name: names[0], w: 1.3 + Math.log10(1 + x.usd) * 0.65 };
+  }
+  function drawMeteor(now) {
+    if (!meteor || now - meteor.at > 4400) {
+      if (now > nextAt && now - born > 2400) { meteor = null; launch(now); nextAt = now + 4500; }
+      if (!meteor) return;
+    }
+    const m = meteor, s = m.s, buy = m.x.buy, age = now - m.at, hzY = H * (1 - (wide ? HZ_WIDE : HZ_TALL));
+    const left = wide ? W * 0.44 : 14, sunk = s.py > hzY; // clear of the headline
+    // a buy climbs out of the sea to its token; a sale comes down out of the sky into the water
+    const to = buy ? { x: s.px, y: s.py } : { x: s.px, y: sunk ? s.py : hzY + 34 };
+    const from = buy ? { x: Math.max(left, s.px - m.reach), y: Math.min(H - 40, Math.max(hzY + 60, s.py + m.reach * 0.55)) }
+      : sunk ? { x: Math.max(left, s.px - m.reach * 0.9), y: hzY - m.reach * 0.62 } : { x: s.px, y: s.py };
+    const rgb = buy ? UP : DOWN, k = Math.min(1, age / 950), head = 1 - Math.pow(1 - k, 2.2), tail = Math.max(0, age / 1500 - 0.12);
+    const at = (q) => ({ x: from.x + (to.x - from.x) * q, y: from.y + (to.y - from.y) * (buy ? q * (1.7 - 0.7 * q) : q * q * 0.5 + q * 0.5) });
+    ctx.globalCompositeOperation = "lighter"; ctx.lineCap = "round";
+    if (tail < 1) {
+      const n = 40;
+      for (let i = 0; i < n; i++) {
+        const a = Math.min(tail + ((head - tail) * i) / n, head), b = Math.min(tail + ((head - tail) * (i + 1)) / n, head);
+        if (b <= a) continue;
+        const p = at(a), q = at(b);
+        ctx.globalAlpha = 1; ctx.strokeStyle = `rgba(${rgb},${((i + 1) / n) ** 1.8 * 0.95})`; ctx.lineWidth = m.w * (0.35 + (0.65 * i) / n) * 1.6;
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+      }
+      const p = at(head), r = 10 + m.w * 5;
+      ctx.drawImage(sprite(rgb), p.x - r, p.y - r, r * 2, r * 2);
+    }
+    const after = Math.max(0, Math.min(1, (age - 850) / 1700));
+    if (after > 0 && after < 1) {
+      ctx.strokeStyle = `rgba(${rgb},${(1 - after) * 0.8})`; ctx.lineWidth = 1.4;
+      for (const lag of [0, 0.28]) {
+        const q = Math.max(0, after - lag), r = q * (26 + m.w * 9);
+        if (!q) continue;
+        ctx.beginPath(); ctx.ellipse(to.x, to.y, r * (buy ? 1 : 1.9), buy ? r : r * 0.36, 0, 0, 7); ctx.stroke();
+      }
+    }
+    ctx.globalCompositeOperation = "source-over";
+    const show = Math.min(1, Math.max(0, (age - 500) / 350)) * Math.min(1, Math.max(0, (4500 - age) / 600));
+    if (show > 0) {
+      const text = `${buy ? "Buy" : "Sell"} ${m.name}`, sum = window.ND.fmt.usd(m.x.usd), when = window.ND.fmt.timeAgo(m.x.at);
+      ctx.font = "600 13px Geist, system-ui, sans-serif"; const a = ctx.measureText(text + " ").width, b = ctx.measureText(sum).width;
+      ctx.font = "400 12px Geist, system-ui, sans-serif"; const c = ctx.measureText(when).width, bw = Math.max(a + b, c) + 24;
+      const x = Math.max(8, Math.min(W - bw - 8, to.x - bw / 2)), y = buy || !wide ? Math.max(8, to.y - 66) : Math.min(H - 52, to.y + 20); // phones keep the text under the sea clear
+      ctx.globalAlpha = show; ctx.fillStyle = "rgba(14,14,26,.8)";
+      ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, bw, 44, 11); else ctx.rect(x, y, bw, 44); ctx.fill();
+      ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.font = "600 13px Geist, system-ui, sans-serif";
+      ctx.fillStyle = "#f4efe4"; ctx.fillText(text, x + 12, y + 15);
+      ctx.fillStyle = `rgb(${rgb})`; ctx.fillText(sum, x + 12 + a, y + 15);
+      ctx.font = "400 12px Geist, system-ui, sans-serif"; ctx.fillStyle = "#b9b6c6"; ctx.fillText(when, x + 12, y + 31);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   const ease = (k) => 1 - Math.pow(1 - Math.max(0, Math.min(1, k)), 3);
   const pct = (v) => (v > 0 ? "+" : "") + v.toFixed(1) + "%";
 
@@ -244,6 +316,7 @@ void main(){
       ctx.shadowBlur = 0;
     }
     ctx.globalAlpha = 1;
+    if (!reduce.matches) drawMeteor(now);
   }
 
   function loop(now) {
@@ -274,7 +347,7 @@ void main(){
     if (s) {
       tip.replaceChildren();
       const add = (tag, text, cls) => { const el = document.createElement(tag); el.textContent = text; if (cls) el.className = cls; tip.append(el); };
-      add("strong", s.t.name); add("span", window.ND.fmt.usd(s.t.price));
+      add("strong", s.t.name); add("span", window.ND.fmt.price(s.t));
       add("span", pct(s.t.ch24) + " today", s.t.ch24 >= 0 ? "up" : "down");
       add("small", "Market cap " + window.ND.fmt.usd(s.t.mcap));
       const w = 210;
@@ -311,5 +384,5 @@ void main(){
     });
     size(); wake();
   }
-  return { mount, setTokens, moonPhase };
+  return { mount, setTokens, setTrades, moonPhase };
 })();

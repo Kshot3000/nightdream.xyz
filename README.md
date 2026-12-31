@@ -13,15 +13,17 @@ wallet portfolios and a Midnight (NIGHT/DUST) desk. One stop, free, no signup.
 
 ## What it does
 
-- **Overview**: a moonlit sea drawn on the GPU where every light is a token (above the horizon it rose today, below it fell, further right is a larger market cap, and the moon shows tonight's real phase), then live ADA and NIGHT charts, a market heatmap, live trades, movers, TVL and pools
+- **Overview**: a moonlit sea drawn on the GPU where every light is a token (above the horizon it rose today, below it fell, further right is a larger market cap, and the moon shows tonight's real phase; shooting stars are real trades as they land: a buy climbs out of the sea to its token, a sale falls into it), then live ADA and NIGHT charts, a market heatmap, live trades, movers, TVL and pools
 - **Tokens**: 500+ tokens, with search by name, ticker, policy ID or asset unit, tabs for rising, falling, most traded and newest, and a verified filter
 - **Activity**: DEX trades from the busiest pools with size, side and pair filters, plus a moving bubble timeline
+- **$ / ₳ switch**: every price in dollars or ADA. In ADA, moves are measured against ADA itself and charts divide by ADA's price at each point in time. TVL history, all-time highs and ADA's own price stay in dollars
 - **TVL**: Cardano's value locked over time, by protocol, with stablecoins and DEX volume
-- **Token pages**: line and candle charts (24H/7D/30D/1Y), market stats, buyers and sellers, every pool, on-chain facts
+- **Token pages**: line and candle charts with volume (24H/7D/30D/1Y), market stats, the token's latest trades, buyers and sellers, every pool, on-chain facts
 - **DEX pools**: 200 deepest pools across Cardano's exchanges, with turnover and fee APR
 - **Staking pools** and **Governance**: the 150 largest pools by active stake; proposals with votes, and the top DReps by voting power
 - **Midnight**: NIGHT chart, redemption countdown and thaw schedule, DUST calculator, bridge status, and a dated network snapshot
 - **Portfolio**: connect a CIP-30 wallet (Eternl, Lace, Vespr, Typhon, Gero, Flint) or track any `addr1…`/`stake1…` address
+- **On a phone**: a bottom menu, list-style tokens with 7-day lines, and an app icon through "Add to Home screen" (`manifest.webmanifest`). There is no service worker, so an installed copy always loads the current version
 - **Watchlist** and search (press `/` or ⌘K)
 
 ## Data sources (no backend)

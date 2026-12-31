@@ -112,15 +112,37 @@ ND.mergeTokens = function () {
   for (const r of ND._min) if (r.mcap && !(r.liq >= 1000 && r.mcap <= r.liq * 5000)) r.mcap = r.fdv = null;
   const byUnit = new Map(ND._min.map((r) => [r.unit, r]));
   const seen = new Set();
-  const rows = ND._cg.map((r) => {
+  let rows = ND._cg.map((r) => {
     seen.add(r.unit);
     const m = byUnit.get(r.unit);
     return { ...r, verified: true, liq: m ? m.liq : r.liq == null ? null : r.liq, decimals: m ? m.decimals : null };
   });
   for (const r of ND._min) if (!seen.has(r.unit)) rows.push(r);
-  ND.TOKENS = rows;
+  ND.TOKENS = rows = ND.inAda() ? rows.map(ND.versusAda) : rows;
   ND._byId = new Map(rows.map((t) => [t.id, t]));
   return rows;
+};
+/* Display unit. Every stored figure stays in dollars; fmt.usd() converts as it
+   prints. A move "in ADA" is measured against ADA's own move, not relabelled. */
+ND.unit = "usd";
+try { if (localStorage.getItem("nd.unit") === "ada") ND.unit = "ada"; } catch (_) {}
+ND._ada = () => ND._cg.find((r) => r.unit === "lovelace") || null;
+ND.inAda = () => { const a = ND.unit === "ada" && ND._ada(); return !!(a && a.price > 0); };
+ND.rel = function (ch, key) {
+  if (ch == null || !ND.inAda()) return ch;
+  const a = ND._ada()[key || "ch24"];
+  return a == null ? null : ((1 + ch / 100) / (1 + a / 100) - 1) * 100;
+};
+ND.versusAda = function (r) {
+  if (r.unit === "lovelace") return r;
+  const s = ND._ada().spark || [], own = r.spark || [];
+  return { ...r, ch1h: ND.rel(r.ch1h, "ch1h"), ch24: ND.rel(r.ch24, "ch24"), ch7d: ND.rel(r.ch7d, "ch7d"),
+    spark: own.length > 1 && s.length > 1 ? own.map((v, i) => v / s[Math.round((i / (own.length - 1)) * (s.length - 1))]) : own };
+};
+ND.setUnit = function (unit) {
+  ND.unit = unit === "ada" ? "ada" : "usd";
+  try { localStorage.setItem("nd.unit", ND.unit); } catch (_) {}
+  ND.mergeTokens();
 };
 /* Saved files first: they are same-origin, instant and cost no API call. */
 ND.loadSaved = async function () {
@@ -180,7 +202,15 @@ ND.getToken = function (id) {
 };
 
 ND.fmt = {
-  usd(n, d = 2) {
+  /* a dollar figure, shown in the visitor's unit */
+  usd(n, d) {
+    if (n == null || Number.isNaN(n) || !ND.inAda()) return ND.fmt.dollar(n, d);
+    return ND.fmt.dollar(n / ND._ada().price, d).replace("$", "₳");
+  },
+  /* ADA priced in ADA is always 1, so its own price stays in dollars */
+  price(t) { return t.unit === "lovelace" ? this.dollar(t.price) : this.usd(t.price); },
+  /* always dollars: past values, which today's ADA price would misstate */
+  dollar(n, d = 2) {
     if (n == null || Number.isNaN(n)) return "—";
     if (n === 0) return "$0.00";
     if (Math.abs(n) >= 1e9) return "$" + (n / 1e9).toFixed(2) + "B";

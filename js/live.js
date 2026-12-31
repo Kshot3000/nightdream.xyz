@@ -356,8 +356,8 @@ window.LIVE = (function () {
     const d = rangeDays(days);
     /* The markets call already carries 7 days of hourly prices, so a 7D chart
        costs no extra call. */
-    if (d === 7 && window.ND && window.ND.TOKENS) {
-      const t = window.ND.TOKENS.find((x) => x.cg === cgId);
+    if (d === 7 && window.ND && window.ND._cg) {
+      const t = window.ND._cg.find((x) => x.cg === cgId);
       if (t && t.spark && t.spark.length > 24) {
         const end = t.sparkEnd || _at, step = 7 * 86400e3 / (t.spark.length - 1);
         return t.spark.map((v, i) => ({ t: Math.round(end - (t.spark.length - 1 - i) * step), v }));
@@ -395,7 +395,7 @@ window.LIVE = (function () {
     if (!Array.isArray(list)) return null;
     // quiet pools skip empty candles, so the count alone can reach back too far
     const from = Date.now() - rangeDays(range) * 86400e3 * 1.02;
-    const out = list.map((c) => ({ t: c[0] * 1000, o: +c[1], h: +c[2], l: +c[3], c: +c[4] })).filter((c) => c.t >= from && c.c > 0).sort((a, b) => a.t - b.t);
+    const out = list.map((c) => ({ t: c[0] * 1000, o: +c[1], h: +c[2], l: +c[3], c: +c[4], vol: +c[5] || 0 })).filter((c) => c.t >= from && c.c > 0).sort((a, b) => a.t - b.t);
     return out.length > 1 ? out : null;
   }
   async function unitChart(unit, range) {
