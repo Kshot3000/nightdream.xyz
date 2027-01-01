@@ -600,7 +600,7 @@
     host.innerHTML = `
       <div class="token-banner">${icon(t)}<div class="mid"><h1 class="token-name">${esc(t.name)} ${star(t)}</h1>
         <div class="big" id="tkPrice"></div><div class="links-row" id="tokenLinks"></div></div>
-        <select id="tokenPicker" class="token-picker" aria-label="Choose token"></select></div>
+        <div class="token-tools"><select id="tokenPicker" class="token-picker" aria-label="Choose token"></select><button class="btn" id="tokenShare" type="button"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 13v6h14v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Share</button></div></div>
       ${t.verified ? "" : `<p class="warnline">This token isn't verified. Anyone can mint a token with any name, so check the policy ID with the project before you trade.</p>`}
       <div class="figures" id="tokenStatRow"></div>
       <section class="panel price-panel"><div class="panel-head"><h2>Price</h2><div class="row-flex" style="margin:0">${seg("chartType", [["line", "Line"], ["candle", "Candles"]], chartType, "ctype")}${seg("tokenRange", ["24H", "7D", "30D", "1Y"].map((r) => [r, r]), ranges.tokenRange, "range")}</div></div>
@@ -609,14 +609,35 @@
         <section class="panel"><div class="panel-head"><h2>Buyers and sellers, 24 hours</h2></div><div id="buysSells">${skel(3)}</div></section>
         <section class="panel"><div class="panel-head"><h2>On-chain</h2></div><div id="tokenOnchain">${skel(5)}</div></section>
         <section class="panel"><div class="panel-head"><h2>About</h2></div><div id="tokenAbout">${skel(5)}</div></section></div>
+      <section class="panel compare" id="tokenCompare" hidden><div class="panel-head"><h2>At another market cap</h2></div><div id="compareBody"></div></section>
       <section class="panel"><div class="panel-head"><h2>Latest trades</h2><a class="more" href="#activity">All activity</a></div><div id="tokenTrades">${skel(5, 30)}</div></section>
       <section class="panel"><div class="panel-head"><h2>Where it trades</h2></div><div class="table-wrap"><table class="data-table" id="tokenPairsTable">
         <thead><tr><th>DEX</th><th>Pair</th><th class="num">Price</th><th class="num">24h</th><th class="num">Volume 24h</th><th class="num">Liquidity</th><th class="num">Buys / sells</th><th></th></tr></thead><tbody>${skelRow(8, 4)}</tbody></table></div></section>`;
     const pick = ND.TOKENS.filter((x) => x.cg || x.id === t.id).sort((a, b) => a.ticker.localeCompare(b.ticker));
     $("#tokenPicker").innerHTML = pick.map((x) => `<option value="${esc(x.id)}"${x.id === t.id ? " selected" : ""}>${esc(x.ticker)}: ${esc(x.name)}</option>`).join("");
     $("#tokenPicker").addEventListener("change", (e) => { location.hash = "#token/" + encodeURIComponent(e.target.value); });
+    $("#tokenShare").addEventListener("click", () => SHARE.open(currentToken));
+    setupCompare(t);
     ND.refreshQuotes([t]).then((did) => { if (did && currentToken && currentToken.id === t.id) updateToken(ND.getToken(t.id)); });
     updateToken(t); paintTokenTrades(); paintTokenChart(); paintAbout(t); paintOnchain(t); paintPairs(t);
+  }
+  /* "What if it were as big as…": the price a token would have at another one's market cap. */
+  let rival = "";
+  function setupCompare(t) {
+    const list = ND.TOKENS.filter((x) => x.id !== t.id && x.verified && x.mcap > 0 && x.cg).sort((a, b) => b.mcap - a.mcap).slice(0, 40);
+    if (!(t.mcap > 0) || !list.length) return;
+    // start with the next size up, the nearest goal
+    const on = list.find((x) => x.id === rival) || list.filter((x) => x.mcap > t.mcap * 1.2 && !/USD|DJED|EUR/i.test(x.ticker)).pop() || list[0];
+    $("#tokenCompare").hidden = false;
+    $("#compareBody").innerHTML = `<label class="compare-pick">If ${esc(t.ticker)} were as large as <select id="compareWith" class="token-picker">${list.map((x) => `<option value="${esc(x.id)}"${x === on ? " selected" : ""}>${esc(x.ticker)}, ${fmt.usd(x.mcap)}</option>`).join("")}</select></label><div id="compareOut"></div>`;
+    const paint = () => {
+      const a = ND.getToken(t.id) || t, b = ND.getToken($("#compareWith").value), k = b ? b.mcap / a.mcap : 0;
+      if (!k) return;
+      const times = k >= 1 ? `${k >= 100 ? Math.round(k).toLocaleString() : k.toFixed(k >= 10 ? 1 : 2)} times today's price` : `${fmt.pct((k - 1) * 100)} from today's price`;
+      $("#compareOut").innerHTML = `<div class="big">${fmt.usd(a.price * k)}<small class="${k >= 1 ? "up" : "down"}">${times}</small></div><div class="weigh"><span>${esc(a.ticker)}</span><i style="width:${Math.max(0.6, 100 / Math.max(1, k))}%"></i><span>${esc(b.ticker)}</span><i style="width:${Math.max(0.6, 100 * Math.min(1, k))}%"></i></div><p class="note">One ${esc(a.ticker)} at ${esc(b.ticker)}'s market cap. The bars compare their sizes today. This is a comparison, not a forecast.</p>`;
+    };
+    $("#compareWith").addEventListener("change", (e) => { rival = e.target.value; paint(); });
+    paint();
   }
   const poolLiq = new Map(); // token id → liquidity summed over every pool on its page
   function updateToken(t) {

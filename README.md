@@ -111,6 +111,7 @@ js/live.js        every feed: queue, cache, fallbacks, one row format
 js/data.js        shared state, merging feeds, formatters, Midnight dates
 js/wallet.js      CIP-30 wallets, address checks, portfolio
 js/app.js         router and pages
+js/share.js       a picture of any token, drawn in the browser
 js/ads.js         AdSense slots
 scripts/          snapshot job and its validator
 tests/            node:test checks (npm test)
