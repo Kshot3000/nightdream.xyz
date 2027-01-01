@@ -1,3 +1,4 @@
+import { checkKey } from "../scripts/coingecko-key.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -84,4 +85,13 @@ test("GitHub refresh job runs at least four times daily and commits only snapsho
   assert.match(wf,/npm test/);
   assert.ok(wf.includes("git add data/snapshots/pools.json data/snapshots/governance.json"));
   assert.ok(!wf.includes("git push --force"));
+});
+
+test("the job tells a demo key from a paid one, and never prints the key", async () => {
+  const key = "CG-abcdefghijklmnop", at = (ok) => async (u, o) => ({ status: new URL(u).host === ok && Object.values(o.headers)[0] === key ? 200 : 401 });
+  const cases = [[key + "\n", at("api.coingecko.com"), "demo"], [key, at("pro-api.coingecko.com"), "pro"], [key, at("none"), null], ["oops", at("none"), null], ["", at("none"), null], [key, async () => { throw new Error("down " + key); }, null]];
+  for (const [raw, get, plan] of cases) {
+    const r = await checkKey(raw, get, 0);
+    assert.equal(r.plan, plan); assert.equal(r.key, plan ? key : ""); assert.ok(!r.note.includes("abcdef") && !r.note.includes("oops"));
+  }
 });

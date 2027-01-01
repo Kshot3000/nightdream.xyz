@@ -16,7 +16,8 @@
    3. an expired response is kept and reused when a refresh fails.
    Every fetch fails soft → null, and everything keeps its real timestamp. */
 window.LIVE = (function () {
-  const CG = "https://api.coingecko.com/api/v3";
+  const PRO = !!(window.ND_CONFIG && window.ND_CONFIG.coingeckoPlan === "pro"); // only ever set by the scheduled job
+  const CG = `https://${PRO ? "pro-api" : "api"}.coingecko.com/api/v3`;
   /* CoinGecko key: optional, never committed. Requests go keyless to the
      public API by default. A deployer who wants a CoinGecko demo key sets it
      at runtime in js/config.local.js (gitignored; copy js/config.example.js):
@@ -33,7 +34,7 @@ window.LIVE = (function () {
   };
   const withCgKey = function (url) {
     const k = cgKey();
-    return k ? url + (url.indexOf("?") === -1 ? "?" : "&") + "x_cg_demo_api_key=" + encodeURIComponent(k) : url;
+    return k ? url + (url.indexOf("?") === -1 ? "?" : "&") + (PRO ? "x_cg_pro_api_key=" : "x_cg_demo_api_key=") + encodeURIComponent(k) : url;
   };
   const DEXS = "https://api.dexscreener.com";
   const GT = "https://api.geckoterminal.com/api/v2";
