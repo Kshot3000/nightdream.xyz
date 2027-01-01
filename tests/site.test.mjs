@@ -103,7 +103,7 @@ test("snapshot UI never calls stale Midnight data live", () => {
 });
 
 test("snapshots parse and carry fetchedAt", () => {
-  for (const f of ["pools", "governance", "midnight"]) {
+  for (const f of readdirSync(join(ROOT, "data/snapshots")).filter((x) => x.endsWith(".json")).map((x) => x.slice(0, -5))) {
     const j = JSON.parse(read(`data/snapshots/${f}.json`));
     assert.equal(typeof j.fetchedAt, "number", f);
   }
@@ -251,12 +251,12 @@ test("footer does not list NightForge as a live source", () => {
   assert.ok(!/· NightForge</.test(footer.replace("NightForge snapshot (not live)", "")));
 });
 
-test("changed scripts have bumped cache-bust query strings", () => {
+test("every local script and stylesheet carries the same cache-bust version", () => {
   const html = read("index.html");
-  assert.match(html, /js\/live\.js\?v=20261114a/);
-  assert.match(html, /js\/data\.js\?v=20261114a/);
-  assert.match(html, /js\/app\.js\?v=20261114c/);
-  assert.match(html, /css\/styles\.css\?v=20261114b/);
+  const refs = [...html.matchAll(/(?:src|href)="\.?\/?((?:js|css)\/[^"?]+)(?:\?v=([^"]+))?"/g)].filter((m) => !m[1].includes("config.local"));
+  assert.ok(refs.length >= 9);
+  assert.equal(new Set(refs.map((m) => m[2])).size, 1, "one release, one version");
+  assert.ok(refs[0][2]);
 });
 
 test("footer and README use Tip copy, never Donate, and only the confirmed tip addresses", () => {
@@ -284,4 +284,240 @@ test("footer and README use Tip copy, never Donate, and only the confirmed tip a
   for (const addr of btcAddrs) {
     assert.equal(addr, TIP_BTC, `unexpected BTC address: ${addr}`);
   }
+});
+
+// ---- Charts, feeds and wallet decoding ----
+function loadCharts() {
+  const ctx = { matchMedia: () => ({ matches: true, addEventListener() {} }), addEventListener() {}, document: { addEventListener() {} } };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(read("js/charts.js"), ctx);
+  return ctx.NDCharts;
+}
+test("a chart range is cut by time, not by number of points", () => {
+  const { sliceRange } = loadCharts();
+  const end = Date.UTC(2026, 11, 31), hour = 3600e3;
+  const pts = Array.from({ length: 24 * 30 + 1 }, (_, i) => ({ t: end - (24 * 30 - i) * hour, v: i }));
+  const span = (r) => { const s = sliceRange(pts, r); return (s[s.length - 1].t - s[0].t) / hour; };
+  assert.ok(Math.abs(span("24H") - 24) <= 1);
+  assert.ok(Math.abs(span("7D") - 168) <= 4);
+  assert.ok(Math.abs(span("30D") - 720) <= 1);
+});
+test("treemap tiles fill the box without overlapping", () => {
+  const tiles = loadCharts().treemap([9, 5, 3, 2, 1, 1].map((size) => ({ size })), 300, 200);
+  assert.ok(Math.abs(tiles.reduce((s, b) => s + b.w * b.h, 0) - 300 * 200) < 300 * 200 * 0.06);
+  for (const a of tiles) for (const b of tiles) if (a !== b)
+    assert.ok(a.x + a.w <= b.x + 0.01 || b.x + b.w <= a.x + 0.01 || a.y + a.h <= b.y + 0.01 || b.y + b.h <= a.y + 0.01);
+});
+
+function loadFull(respond) {
+  const calls = [], store = new Map();
+  const ctx = {
+    URL, AbortController, setTimeout, clearTimeout, console,
+    localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
+    fetch: async (url, init) => { calls.push(String(url)); const r = respond(String(url), init); return { ok: r.status === 200, status: r.status, json: async () => r.body }; },
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  for (const f of ["js/tokens.js", "js/live.js", "js/data.js"]) vm.runInContext(read(f), ctx);
+  return { ctx, calls };
+}
+test("a pool with a few dollars in it cannot claim a market cap", () => {
+  const { ctx } = loadFull(() => ({ status: 500, body: null }));
+  const row = (n, liq, mcap) => ({ id: n, unit: n, ticker: n, name: n, price: 1, liq, mcap, fdv: mcap });
+  ctx.ND._min = [row("fake", 7, 5.8e9), row("thin", 1200, 5.8e9), row("real", 38000, 1.5e7)];
+  ctx.ND.mergeTokens();
+  assert.deepEqual([...ctx.ND.TOKENS.map((t) => t.mcap)], [null, null, 1.5e7]);
+});
+test("when CoinGecko refuses, DEX prices stand in for the saved ones", async () => {
+  const { ctx } = loadFull((u) => {
+    if (u.includes("dexscreener")) return { status: 200, body: decodeURIComponent(u).split("/").pop().split(",").map((address) => ({ baseToken: { address }, priceUsd: "0.05", liquidity: { usd: 5000 }, volume: { h24: 10 }, priceChange: { h24: 2 } })) };
+    if (u.includes("ada-price")) return { status: 200, body: { value: { price: 0.2, change_24h: 1 } } };
+    return { status: 500, body: null };
+  });
+  const night = ctx.NDU.TOKENS.find((t) => t.ticker === "NIGHT");
+  ctx.ND._cg = [{ id: "ADA", unit: "lovelace", cg: "cardano", price: 0.1 }, { id: "NIGHT", unit: night.policy + night.asset, cg: night.cg, price: 0.04 }];
+  ctx.ND._marketsAt = Date.now() - 3600e3;
+  assert.equal(await ctx.ND.refreshQuotes(ctx.ND._cg), true);
+  assert.equal(ctx.ND.getToken("NIGHT").price, 0.05);
+  assert.equal(ctx.ND.getToken("ADA").price, 0.2);
+  assert.ok(Date.now() - ctx.ND.priceAt(ctx.ND.getToken("ADA")) < 5000);
+});
+test("live pool figures replace saved ones by on-chain pool id, and nothing is counted twice", () => {
+  const { overlay } = loadFull(() => ({ status: 500, body: null })).ctx.LIVE._;
+  const out = overlay([{ pairAddress: "a", pair: "X/ADA", liq: 5, vol24: 1, apr: 3 }, { pairAddress: "b", pair: "Y/ADA", liq: 4, vol24: 2 }], [{ pairAddress: "a", pair: "X / ADA", liq: 9, vol24: 7 }]);
+  assert.equal(out.length, 2);
+  const sundae = overlay([{ pairAddress: "s1", dex: "SundaeSwap", pair: "NIGHT/ADA", liq: 377, vol24: 1 }], [{ pairAddress: "other", dex: "SundaeSwap", pair: "ADA/NIGHT", liq: 379, vol24: 2 }]);
+  assert.equal(sundae.length, 1); assert.equal(sundae[0].vol24, 2);
+  assert.equal(out[0].liq, 9); assert.equal(out[0].apr, 3); assert.equal(out[1].liq, 4);
+});
+test("wallet: the same account is never added up twice", async () => {
+  const ctx = { TextDecoder, NDU: { byUnit: {} }, ND: { TOKENS: [], getToken: () => null }, LIVE: { adaPrice: async () => null, walletBalance: async () => ({ ada: 2, assets: [] }), quotes: async () => new Map() } };
+  ctx.window = ctx;
+  ctx.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+  vm.createContext(ctx);
+  vm.runInContext(read("js/wallet.js"), ctx);
+  const W = ctx.WALLET, stake = "stake1u8ke0ya7at0s22z255al95huahj7xejt7t27mj4ql6rzeqsfy7dg5";
+  const base = "addr1q8hnl6vl5a6k3rw3n5g3jtte696zcl76kfatzv7gpswa9r0dj7fma6klq55y4ffm7tf0em09udnyhuk4ah92pl5x9jpqjae44v"; // the site's public tip address
+  await W.addWatchOnly(base);
+  await W.addWatchOnly(stake);
+  assert.equal(W.sources().length, 1);
+  assert.equal(W.state.positions[0].qty, 2);
+  await assert.rejects(W.addWatchOnly(stake.slice(0, -1) + "x"), /valid/);
+  // CIP-30 balance: [2 ADA, { policy: { "AB": 7 } }]
+  const bal = W.decodeBalance("821a001e8480a1581c" + "11".repeat(28) + "a142414207");
+  assert.equal(bal.lovelace, 2e6);
+  assert.equal(bal.units.get("11".repeat(28) + "4142").qty, 7);
+});
+test("tracked tokens carry their full on-chain name, so prices and pools can be found", () => {
+  const { ctx } = loadFull(() => ({ status: 500, body: null }));
+  // Optim's O and OADA really have empty names on-chain; Kinka's policy holds no live asset.
+  const cut = ctx.NDU.TOKENS.filter((t) => t.policy && !t.asset && !["O", "OADA", "XNK"].includes(t.ticker)).map((t) => t.ticker);
+  assert.deepEqual([...cut], []);
+});
+test("identical requests made together share one call, and a repeat comes from the cache", async () => {
+  const { ctx, calls } = loadFull(() => ({ status: 200, body: [{ id: "cardano", name: "Cardano", symbol: "ada", current_price: 0.12 }] }));
+  await Promise.all([ctx.LIVE.markets(), ctx.LIVE.markets(), ctx.LIVE.markets()]);
+  await ctx.LIVE.markets();
+  assert.equal(calls.filter((u) => u.includes("coingecko")).length, 1);
+});
+test("CoinGecko and GeckoTerminal together stay within five keyless calls a minute", async () => {
+  const { ctx, calls } = loadFull(() => ({ status: 200, body: { data: [] } }));
+  for (let i = 0; i < 9; i++) ctx.LIVE.trades({ pairAddress: "pool" + i, pair: "A/ADA", dex: "X" });
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(calls.length >= 1 && calls.length <= 5, `${calls.length} calls went out`);
+  assert.ok(ctx.LIVE.geckoWait() > 0);
+});
+test("a copycat ticker never replaces the real token", () => {
+  const { ctx } = loadFull(() => ({ status: 500, body: null }));
+  const night = ctx.NDU.TOKENS.find((t) => t.ticker === "NIGHT"), unit = night.policy + night.asset;
+  const row = (cs, tn, verified) => ctx.LIVE._.shapeMinswapAsset({ asset: { currency_symbol: cs, token_name: tn, is_verified: verified, metadata: { ticker: "NIGHT", name: "Midnight" } }, price: 1, liquidity: 5 });
+  ctx.ND._cg = [{ id: "NIGHT", ticker: "NIGHT", name: "Midnight", unit, price: 0.04 }];
+  ctx.ND._min = [row("ab".repeat(28), "4e49474854", false), row(night.policy, night.asset, true)];
+  ctx.ND.mergeTokens();
+  assert.equal(ctx.ND.TOKENS.length, 2);
+  assert.equal(ctx.ND.getToken("NIGHT").price, 0.04);
+  assert.equal(ctx.ND.getToken("NIGHT").liq, 5);
+  assert.equal(ctx.ND.getToken("ab".repeat(28) + "4e49474854").verified, false);
+});
+test("small prices keep four significant digits", () => {
+  const { usd } = loadND().fmt;
+  assert.equal(usd(0.12345), "$0.1235");
+  assert.equal(usd(0.00004031), "$0.00004031");
+  assert.equal(usd(0.000000003329), "$0.0₈3329");
+  assert.equal(usd(0), "$0.00");
+});
+test("app.js only looks up elements that exist", () => {
+  const html = read("index.html"), app = read("js/app.js");
+  const known = new Set([...(html + app).matchAll(/id="([A-Za-z][\w-]*)"/g)].map((m) => m[1]));
+  const used = [...app.matchAll(/\$\$?\("#([A-Za-z][\w-]*)/g)].map((m) => m[1]).filter((id) => !id.endsWith("-"));
+  assert.deepEqual([...new Set(used)].filter((id) => !known.has(id) && !/^(tokenRange|chartType|trackForm)/.test(id)), []);
+});
+
+/* ——— $ / ₳ switch ——— */
+test("ADA mode converts prices, measures moves against ADA and leaves ADA in dollars", () => {
+  const { ctx } = loadFull(() => ({ status: 429 }));
+  vm.runInContext(`
+    ND._cg = [
+      { id: "ada", cg: "cardano", ticker: "ADA", unit: "lovelace", price: 0.5, ch1h: 0, ch24: 10, ch7d: 0, spark: [0.4, 0.5], mcap: 1e9, vol: 1e6 },
+      { id: "x", cg: "x", ticker: "X", unit: "${"ab".repeat(30)}", price: 1, ch1h: 1, ch24: 10, ch7d: 50, spark: [0.8, 1], mcap: 1e6, vol: 1e3 },
+    ]; ND._min = [];
+    ND.setUnit("ada");`, ctx);
+  const get = (code) => vm.runInContext(code, ctx);
+  assert.equal(get("ND.fmt.usd(1)"), "₳2.00");
+  assert.equal(get("ND.fmt.dollar(1)"), "$1.00");
+  assert.equal(get('ND.fmt.price(ND.getToken("ada"))'), "$0.5000");
+  const x = get('ND.getToken("x")');
+  assert.ok(Math.abs(x.ch24) < 1e-9, "a token that rose exactly as much as ADA is flat in ADA");
+  assert.ok(Math.abs(x.ch7d - 50) < 1e-9);
+  assert.deepEqual([...x.spark], [2, 2]);
+  get('ND.setUnit("usd")');
+  assert.equal(get("ND.fmt.usd(1)"), "$1.00");
+  assert.equal(get('ND.getToken("x").ch24'), 10, "switching back restores the stored figures");
+});
+
+test("ADA mode falls back to dollars while ADA has no price", () => {
+  const { ctx } = loadFull(() => ({ status: 429 }));
+  vm.runInContext("ND._cg = []; ND._min = []; ND.setUnit('ada');", ctx);
+  assert.equal(vm.runInContext("ND.fmt.usd(3)", ctx), "$3.00");
+});
+
+test("the install manifest is valid and its icons exist at the stated size", () => {
+  const m = JSON.parse(read("manifest.webmanifest"));
+  assert.ok(m.name && m.short_name && m.start_url && m.display === "standalone");
+  for (const i of m.icons) {
+    const png = readFileSync(join(ROOT, i.src));
+    assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, i.sizes, i.src);
+  }
+  assert.ok(m.icons.some((i) => i.purpose === "maskable"));
+});
+
+/* ——— Bright and dark ——— */
+test("bright and dark define the same colours, and text on both is readable", () => {
+  const css = read("css/styles.css"), vars = (block) => Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#[0-9a-f]{3,6})\b/gi)].map((m) => [m[1], m[2]]));
+  const day = vars(css.match(/:root\s*\{([\s\S]*?)\}/)[1]), night = vars(css.match(/\[data-theme="?dark"?\]\s*\{([\s\S]*?)\}/)[1]);
+  const lum = (h) => { if (h.length === 4) h = "#" + [...h.slice(1)].map((c) => c + c).join(""); const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  for (const [name, t] of [["bright", day], ["dark", night]]) for (const k of ["ink", "text", "mut", "up", "down", "link"]) for (const bg of ["bg", "soft"]) {
+    assert.ok(t[k] && t[bg], `${name} ${k} ${bg}`);
+    assert.ok(ratio(t[k], t[bg]) >= 4.5, `${name}: ${k} on ${bg} is ${ratio(t[k], t[bg]).toFixed(2)}`);
+  }
+});
+test("the saved choice is applied before the page paints, and the site opens bright", () => {
+  const html = read("index.html");
+  assert.ok(html.indexOf("nd.theme") > 0 && html.indexOf("nd.theme") < html.indexOf("css/styles.css"));
+  assert.doesNotMatch(html, /<html[^>]*data-theme/);
+  assert.match(html, /id="themeBtn"/);
+});
+test("every saved logo has a file, and its colour is usable", () => {
+  const colors = JSON.parse(read("assets/logos/colors.json")), files = new Set(readdirSync(join(ROOT, "assets/logos")));
+  assert.ok(Object.keys(colors).length > 100);
+  for (const [unit, c] of Object.entries(colors)) {
+    assert.match(unit, /^[0-9a-f]{56,120}$/); assert.ok(files.has(unit + ".webp"), unit);
+    assert.ok(c === null || (c.length === 3 && c.every((v) => v >= 0 && v <= 255)), unit);
+  }
+});
+
+/* ——— Wallet connection, with a simulated CIP-30 wallet ——— */
+function walletCtx(wallet, balance) {
+  const store = new Map();
+  const ctx = { TextDecoder, setTimeout, clearTimeout, cardano: wallet, NDU: { byUnit: {} }, ND: { TOKENS: [], getToken: () => null, rel: (x) => x }, LIVE: { adaPrice: async () => ({ price: 0.5, ch24: 1 }), walletBalance: balance || (async () => ({ ada: 10, assets: [] })), quotes: async () => new Map() },
+    localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) } };
+  ctx.window = ctx; vm.createContext(ctx); vm.runInContext(read("js/wallet.js"), ctx);
+  return { W: ctx.WALLET, store };
+}
+function simWallet(over) {
+  const pay = "01" + "ab".repeat(56), stake = "e1" + "ab".repeat(28), log = [];
+  const api = { getNetworkId: async () => 1, getUsedAddresses: async () => [pay], getUnusedAddresses: async () => [], getRewardAddresses: async () => [stake], getBalance: async () => "1a000f4240",
+    signTx: () => { throw new Error("asked to sign"); }, signData: () => { throw new Error("asked to sign"); } };
+  return { log, sim: { name: "Sim", isEnabled: async () => true, enable: async () => { log.push("enable"); return api; }, ...over } };
+}
+test("wallet: connects read-only, asks once however often it is pressed, and disconnects clean", async () => {
+  const s = simWallet(), { W, store } = walletCtx({ sim: s.sim, simlegacy: s.sim });
+  assert.equal(W.providers().length, 1, "one wallet under two keys is listed once");
+  await Promise.all([W.connect("sim"), W.connect("sim")]);
+  assert.deepEqual(s.log, ["enable"]);
+  assert.equal(W.state.totalUsd, 5);
+  assert.match(W.state.address, /^addr1/); assert.match(W.state.stake, /^stake1/);
+  W.disconnect();
+  assert.equal(W.state.connected, false); assert.equal(W.state.totalUsd, 0); assert.equal(store.size, 0);
+});
+test("wallet: a refusal is explained in words, and nothing is left half connected", async () => {
+  const { W } = walletCtx({ sim: simWallet({ enable: async () => { throw { code: -3, info: "User declined" }; } }).sim });
+  await assert.rejects(W.connect("sim"), /declined/);
+  assert.equal(W.state.connected, false); assert.equal(W.state.asking, null);
+});
+test("wallet: disconnecting while balances load leaves nothing behind", async () => {
+  let release; const gate = new Promise((r) => { release = r; });
+  const { W } = walletCtx({ sim: simWallet().sim }, async () => { await gate; return { ada: 10, assets: [] }; });
+  const p = W.connect("sim");
+  while (!W.state.connected) await new Promise((r) => setTimeout(r, 1));
+  W.disconnect(); release(); await p;
+  assert.equal(W.state.positions.length, 0); assert.equal(W.state.updatedAt, 0); assert.equal(W.state.loading, false);
+});
+
+test("the homepage scrolls normally, with nothing pinned", () => {
+  const css = read("css/styles.css"), pinned = [...css.matchAll(/([^{}]+)\{[^{}]*position: sticky/g)].map((m) => m[1].trim());
+  for (const sel of pinned) assert.doesNotMatch(sel, /hero|card|stage|track|lead/);
+  assert.doesNotMatch(css, /height: [2-9]\d\d[sl]?vh/);
 });
