@@ -534,10 +534,10 @@ test("the moon names its phase and counts down to full", () => {
   assert.ok(Math.abs(describe(phaseAt(Date.UTC(2027, 0, 1, 2))).full - 21) <= 1);
 });
 
-test("the flight leaves no dead scroll when motion is reduced", () => {
-  const css = readFileSync(join(ROOT, "css/styles.css"), "utf8"), calm = css.slice(css.lastIndexOf("@media (prefers-reduced-motion: reduce)"));
-  assert.match(calm, /\.sky-track, \.track \{ height: auto; \}/);
-  assert.match(calm, /#chRain, #chTide, \.cue \{ display: none; \}/);
+test("the homepage scrolls normally, with nothing pinned", () => {
+  const css = readFileSync(join(ROOT, "css/styles.css"), "utf8");
+  assert.doesNotMatch(css, /(\.sky-track|\.track|\.stage|\.sky) \{[^}]*(position: sticky|height: 2\d\dsvh)/);
+  assert.match(css, /#chRain, #chTide, \.cue \{ display: none; \}/);
   const html = readFileSync(join(ROOT, "index.html"), "utf8");
   for (const id of ["night", "chOrbit", "orbits", "paths", "chRain", "rocks", "chTide", "tideVal", "tideDate", "tideCh"]) assert.ok(html.includes(`id="${id}"`), id);
 });
