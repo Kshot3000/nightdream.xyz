@@ -109,6 +109,13 @@ kbd { font: 500 12px/1 var(--font); padding: 4px 6px; border-radius: 5px; backgr
 .cue { position: absolute; z-index: 2; left: 50%; bottom: 52px; width: 1px; height: 54px; overflow: hidden; background: rgba(244,239,228,.16); } .cue::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent, #fff3d4); animation: cue 2.1s var(--ease) infinite; }
 @keyframes cue { from { transform: translateY(-100%); } to { transform: translateY(100%); } }
 
+/* Share a token */
+.token-tools { display: flex; gap: 10px; align-items: center; } .token-tools .btn { gap: 8px; }
+.share { width: min(760px, calc(100vw - 24px)); padding: 14px; border: 0; border-radius: 22px; color: var(--ink); background: #10122a; box-shadow: 0 40px 120px rgba(0,0,0,.7), inset 0 0 0 1px rgba(160,170,255,.16); } .share::backdrop { background: rgba(4,5,14,.78); } .share[open] { animation: pop .35s var(--ease); }
+.share-pic { aspect-ratio: 1200/630; border-radius: 12px; overflow: hidden; background: #090b1a; } .share-pic canvas { width: 100%; height: 100%; animation: appear .5s ease; } .share-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+/* The same token at another size */
+.compare-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 16px; color: var(--ink); margin-bottom: 16px; } .weigh { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; font-size: 14px; gap: 6px 14px; margin-top: 18px; max-width: 640px; } .weigh i { height: 9px; border-radius: 9px; background: var(--moon); transition: width .8s var(--ease); } .weigh i:last-child { background: linear-gradient(90deg, #4f7dff, #8fb4ff); }
+
 /* ——— Chapters: pinned scenes that the scroll plays ——— */
 .track { height: 230svh; } .stage { position: sticky; top: var(--top); height: calc(100svh - var(--top)); min-height: 500px; overflow: clip; }
 .stage header { position: absolute; z-index: 4; left: var(--gut); top: clamp(22px, 6vh, 64px); width: min(430px, calc(100% - var(--gut) * 2)); pointer-events: none; } .stage header a { pointer-events: auto; color: var(--moon); text-decoration: underline; text-underline-offset: 4px; }
@@ -391,7 +398,7 @@ h1 .w { display: inline-block; white-space: nowrap; } h1 .w i { display: inline-
   .mover { flex-basis: 172px; height: 196px; } .mover b { font-size: 30px; } .rail { padding-top: 18px; gap: 12px; }
   .token-meta { min-width: 0; } .token-meta > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #tokenPage { display: flex; flex-direction: column; } #tokenPage > * { order: 3; } #tokenPage > .token-banner { order: 0; } #tokenPage > .warnline { order: 1; } #tokenPage > .price-panel { order: 2; margin-bottom: 26px; }
-  .token-banner { gap: 14px; margin-bottom: 20px; } .token-banner .mid { flex-basis: 220px; } .token-banner .token-avatar { width: 48px; height: 48px; font-size: 20px; } .token-picker { width: 100%; }
+  .token-banner { gap: 14px; margin-bottom: 20px; } .token-banner .mid { flex-basis: 220px; } .token-banner .token-avatar { width: 48px; height: 48px; font-size: 20px; } .token-tools { width: 100%; } .token-picker { flex: 1; min-width: 0; } .share-row .btn { flex: 1 1 40%; }
   .price-panel .panel-head { gap: 10px; } .price-panel .row-flex { flex-wrap: wrap; gap: 8px; } .price-panel .seg-btn { padding: 0 9px; } .nav { padding-bottom: 96px; }
   /* thumb-reach menu */
   .dock { position: fixed; inset: auto 0 0; z-index: 58; display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: rgba(10,12,28,.97); border-top: 1px solid var(--line-2); }
