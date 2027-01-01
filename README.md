@@ -103,6 +103,8 @@ index.html        app shell and all pages
 css/styles.css    the whole look
 js/sky.js         the moonlit sea (WebGL) and token lights
 js/moon.js        the moon: real surface and relief maps, lit at tonight's phase
+preview/         three draft homepage designs, removed once one is picked
+assets/logos/    token logos from the Cardano token registry, by unit
 js/swarm.js       particle shapes behind each page, the star field and meteors
 js/flight.js      the homepage moon and token orbits (the page scrolls normally)
 js/charts.js      canvas charts: line, candles, donut, treemap, sparklines
