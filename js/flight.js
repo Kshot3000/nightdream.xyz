@@ -91,7 +91,7 @@ window.FLIGHT = (function () {
       planets = T.map((t, i) => {
         const a = document.createElement("a"), k = (Math.log(t.mcap) - small) / (big - small || 1);
         a.className = "planet"; a.href = "#token/" + encodeURIComponent(t.id);
-        a.innerHTML = `${icon(t)}<i class="shade"></i><span class="tag"><b></b><em></em></span>`;
+        a.innerHTML = `${icon(t)}<i class="shade"></i><span class="pname"><b></b><em></em></span>`;
         a.querySelector("b").textContent = t.ticker;
         el.orbits.append(a);
         return { t, i, a, shade: a.querySelector(".shade"), em: a.querySelector("em"), size: 24 + 30 * k, at: i * 2.39996 + 0.6 };
