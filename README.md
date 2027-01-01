@@ -13,7 +13,7 @@ wallet portfolios and a Midnight (NIGHT/DUST) desk. One stop, free, no signup.
 
 ## What it does
 
-- **Overview**: a moonlit sea drawn on the GPU where every light is a token (above the horizon it rose today, below it fell, further right is a larger market cap, and the moon shows tonight's real phase; shooting stars are real trades as they land: a buy climbs out of the sea to its token, a sale falls into it), then live ADA and NIGHT charts, a market heatmap, live trades, movers, TVL and pools
+- **Overview**: a moonlit sea drawn on the GPU where every light is a token (above the horizon it rose today, below it fell, further right is a larger market cap, and the moon is the real near side, lit at tonight's phase; tap it to run a whole month; shooting stars are real trades as they land: a buy climbs out of the sea to its token, a sale falls into it), then live ADA and NIGHT charts, a market heatmap, live trades, movers, TVL and pools
 - **One living swarm**: thousands of particles sit behind every page and re-form as you move between them (`js/swarm.js`). Each shape is built from that page's figures: a crown with one beam per token, a double helix of buys and sales, a tide drawn from TVL history, rings sized by DEX liquidity, a globe with a flare per stake pool, a chamber coloured by votes. Scrolling lets them drift off as stars. It slows down for weaker phones and holds still for people who ask for less motion
 - **Tokens**: 500+ tokens, with search by name, ticker, policy ID or asset unit, tabs for rising, falling, most traded and newest, and a verified filter
 - **Activity**: DEX trades from the busiest pools with size, side and pair filters, plus a moving bubble timeline
@@ -102,6 +102,7 @@ A section that fails keeps its previous file. See [docs/SNAPSHOTS.md](docs/SNAPS
 index.html        app shell and all pages
 css/styles.css    the whole look
 js/sky.js         the moonlit sea (WebGL) and token lights
+js/moon.js        the moon: real surface and relief maps, lit at tonight's phase
 js/charts.js      canvas charts: line, candles, donut, treemap, sparklines
 js/tokens.js      curated tokens (CoinGecko ids and on-chain units)
 js/live.js        every feed: queue, cache, fallbacks, one row format
@@ -132,6 +133,13 @@ tests/            node:test checks (npm test)
 **Live since 2026-09-27** at https://nightdream.xyz/ — apex resolves, GitHub Pages
 HTTPS certificate is issued and "Enforce HTTPS" is on. The working record set is
 documented in **[docs/DNS.md](docs/DNS.md)**.
+
+## Credits
+
+The moon is drawn from Lunar Reconnaissance Orbiter data (surface mosaic: NASA/GSFC/Arizona State University;
+elevation: NASA/GSFC), by way of the map files in the MIT-licensed [globe.gl](https://github.com/vasturiano/globe.gl)
+examples. `assets/moon-color.webp` is the near side seen straight on; `assets/moon-relief.webp` holds how the ground
+tilts east (left half) and north (right half).
 
 ## License
 

@@ -520,3 +520,16 @@ test("wallet: disconnecting while balances load leaves nothing behind", async ()
   W.disconnect(); release(); await p;
   assert.equal(W.state.positions.length, 0); assert.equal(W.state.updatedAt, 0); assert.equal(W.state.loading, false);
 });
+
+test("the moon names its phase and counts down to full", () => {
+  const ctx = {}; ctx.window = ctx; vm.createContext(ctx);
+  vm.runInContext(readFileSync(join(ROOT, "js/moon.js"), "utf8"), ctx);
+  const { phaseAt, describe } = ctx.MOON;
+  assert.equal(describe(0).name, "New moon"); assert.equal(describe(0.999).name, "New moon");
+  assert.equal(describe(0.12).name, "Waxing crescent"); assert.equal(describe(0.37).name, "Waxing gibbous");
+  assert.equal(describe(0.5).name, "Full moon"); assert.equal(describe(0.5).lit, 100);
+  assert.equal(describe(0.76).name, "Last quarter"); assert.equal(describe(0.9).name, "Waning crescent");
+  // full moon of 22 January 2027, 12:17 UTC; the average month can be out by up to about half a day
+  assert.ok(Math.abs(phaseAt(Date.UTC(2027, 0, 22, 12, 17)) - 0.5) < 0.025);
+  assert.ok(Math.abs(describe(phaseAt(Date.UTC(2027, 0, 1, 2))).full - 21) <= 1);
+});
