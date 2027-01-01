@@ -3,6 +3,9 @@
 Prices for every Cardano token that trades, live DEX trades, value locked, pools, staking, governance,
 wallet portfolios and a Midnight (NIGHT/DUST) desk. One stop, free, no signup.
 
+This project is built on the Midnight Network.
+Independent builder — not affiliated with the Midnight Foundation or IOG.
+
 **Live site:** https://nightdream.xyz/
 
 > **Unaudited, read-only analytics.** NightDream is not a wallet, exchange or redemption portal. It
