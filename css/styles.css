@@ -86,22 +86,45 @@ kbd { font: 500 12px/1 var(--font); padding: 4px 6px; border-radius: 5px; backgr
 @keyframes tape { to { transform: translateX(-50%); } }
 
 /* ——— Opening scene ——— */
-.sky { position: relative; height: min(calc(100svh - var(--top) - 38px), 860px); min-height: 560px; overflow: hidden; background: #0a0b14; isolation: isolate; }
+.sky-track { height: 245svh; }
+.sky { position: sticky; top: var(--top); height: calc(100svh - var(--top)); min-height: 540px; isolation: isolate; }
+#overview > .content, .track { position: relative; z-index: 1; }
 .sky canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.sky .sky-moon { inset: 0 auto auto 0; will-change: transform; }
-.sky.no-gl .sky-moon { background: url(../assets/moon-color.webp) center/101.5%; border-radius: 50%; box-shadow: 0 0 60px rgba(240,215,154,.35); rotate: 17deg; }
+.sky .sky-moon { position: fixed; inset: 0; height: calc(100lvh + var(--top)); /* Chrome clips a fixed canvas in a sticky box by the bar's height */ pointer-events: none; }
+.sky.no-gl .sky-moon { position: absolute; inset: 7% 8% auto auto; width: 210px; height: 210px; background: url(../assets/moon-color.webp) center/101.5%; border-radius: 50%; box-shadow: 0 0 60px rgba(240,215,154,.35); rotate: 17deg; }
 .sky.no-gl { background: linear-gradient(#08091a, #14142c 38%, #3a2438 63.5%, #100f1e 64.5%, #07080f); }
 .sky-gl { animation: appear 1.6s ease both; }
 @keyframes appear { from { opacity: 0; } }
-.sky::after { content: ""; position: absolute; inset: auto 0 0; height: 110px; background: linear-gradient(transparent, var(--bg)); pointer-events: none; }
-.sky-copy { position: absolute; z-index: 2; left: var(--gut); top: 50%; transform: translateY(-54%); width: min(500px, 40vw); pointer-events: none; }
+.sky-copy { position: absolute; z-index: 2; left: var(--gut); top: 50%; --y0: -62%; transform: translateY(var(--y0)); width: min(500px, 40vw); pointer-events: none; }
 .sky-copy > * { animation: rise 1s var(--ease) both; } .sky-copy > :nth-child(2) { animation-delay: .12s; } .sky-copy > :nth-child(3) { animation-delay: .24s; }
 @keyframes rise { from { opacity: 0; transform: translateY(22px); } }
 .sky h1 { font: 500 clamp(38px, 4.7vw, 70px)/1.02 var(--display); letter-spacing: -.022em; color: var(--ink); text-wrap: balance; text-shadow: 0 2px 30px rgba(8,8,20,.7); }
 .sky p { margin-top: 20px; font-size: 17px; max-width: 38ch; color: #d9d4dc; text-shadow: 0 1px 14px rgba(8,8,20,.9); }
 .hero-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; } .hero-cta a { pointer-events: auto; min-height: 48px; padding: 0 22px; font-size: 15px; }
-.sky .sky-key { position: absolute; z-index: 2; left: var(--gut); bottom: 26px; margin: 0; font-size: 13.5px; max-width: 52ch; color: #bdb8c8; }
+.sky .sky-key { position: absolute; z-index: 2; left: var(--gut); bottom: 62px; margin: 0; font-size: 13.5px; max-width: 52ch; color: #bdb8c8; }
 .sky-tip { position: absolute; z-index: 3; width: 210px; padding: 12px 14px; border-radius: 12px; background: rgba(16,16,28,.88); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); display: grid; font-size: 14px; pointer-events: none; animation: pop .18s var(--ease); }
+/* The eclipse: the price of ADA inside the dark disc */
+.totality { position: absolute; z-index: 2; left: 0; top: 0; visibility: hidden; display: grid; justify-items: center; gap: 8px; white-space: nowrap; pointer-events: none; will-change: transform, opacity; }
+.totality small { font-size: 15px; color: #c9c6d8; } .totality b { font: 500 clamp(50px, 5.4vw, 78px)/1 var(--display); letter-spacing: -.02em; color: #fff6e2; text-shadow: 0 0 34px rgba(255,214,150,.45); } .totality span { font-size: 17px; font-weight: 600; }
+.cue { position: absolute; z-index: 2; left: 50%; bottom: 52px; width: 1px; height: 54px; overflow: hidden; background: rgba(244,239,228,.16); } .cue::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent, #fff3d4); animation: cue 2.1s var(--ease) infinite; }
+@keyframes cue { from { transform: translateY(-100%); } to { transform: translateY(100%); } }
+
+/* ——— Chapters: pinned scenes that the scroll plays ——— */
+.track { height: 230svh; } .stage { position: sticky; top: var(--top); height: calc(100svh - var(--top)); min-height: 500px; overflow: clip; }
+.stage header { position: absolute; z-index: 4; left: var(--gut); top: clamp(22px, 6vh, 64px); width: min(430px, calc(100% - var(--gut) * 2)); pointer-events: none; } .stage header a { pointer-events: auto; color: var(--moon); text-decoration: underline; text-underline-offset: 4px; }
+.stage header::before { content: ""; position: absolute; z-index: -1; inset: -70px -60px -60px calc(var(--gut) * -1); background: radial-gradient(closest-side, rgba(6,7,20,.62), transparent); }
+.stage h2 { font: 500 clamp(36px, 4.2vw, 62px)/1 var(--display); letter-spacing: -.022em; color: var(--ink); text-wrap: balance; text-shadow: 0 2px 26px rgba(8,8,20,.8); } .stage header p { margin-top: 14px; font-size: 16px; color: #cfccdc; max-width: 42ch; text-shadow: 0 1px 12px rgba(8,8,20,.9); }
+.orbits { position: absolute; inset: 0; } #paths { position: absolute; inset: 0; width: 100%; height: 100%; } .orbits > a { position: absolute; left: 54%; top: 55%; }
+.sun { z-index: 2; width: 92px; height: 92px; display: grid; place-items: center; border-radius: 50%; background: radial-gradient(circle at 38% 32%, #6f9dff, #1f4fd8 46%, #0a1f73 78%); box-shadow: 0 0 40px rgba(90,140,255,.85), 0 0 130px 30px rgba(60,100,255,.42); } .sun img { width: 56px; height: 56px; filter: brightness(0) invert(1); }
+.planet { width: 54px; height: 54px; will-change: transform; } .planet .token-avatar { position: absolute; inset: 0; width: 54px; height: 54px; font-size: 22px; border-radius: 50%; }
+.planet .tag { transform-origin: 50% 0; }
+.planet .shade { position: absolute; inset: -1px; border-radius: 50%; background: radial-gradient(circle at 82% 50%, rgba(255,255,255,.34), transparent 34%), radial-gradient(circle at 88% 50%, transparent 46%, rgba(5,6,20,.55) 74%, rgba(5,6,20,.9) 100%); }
+.planet::before { content: ""; position: absolute; inset: -14px; border-radius: 50%; background: radial-gradient(circle, rgba(var(--c),.55) 52%, transparent 71%); } .planet.up { --c: 74,222,160; } .planet.down { --c: 255,120,92; }
+.planet .tag { position: absolute; left: 50%; top: calc(100% + 7px); transform: translateX(-50%) scale(var(--k, 1)); display: grid; justify-items: center; line-height: 1.2; text-shadow: 0 0 8px #070818, 0 0 3px #070818; } .planet b { color: var(--ink); font-size: 15px; font-weight: 600; } .planet em { font-style: normal; font-size: 14px; font-weight: 500; }
+#rocks { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tide-read { position: absolute; z-index: 3; right: var(--gut); top: clamp(22px, 6vh, 64px); display: grid; justify-items: end; gap: 6px; font-size: 16px; } .tide-read b { font: 500 clamp(52px, 7vw, 108px)/.95 var(--font); letter-spacing: -.045em; color: var(--ink); } #tideDate { color: #cfccdc; } #tideCh { min-height: 1.5em; }
+#chTide { height: 260svh; }
+
 .sky-tip strong { color: var(--ink); font-size: 15px; } .sky-tip small { color: var(--muted); font-size: 13px; }
 @keyframes pop { from { opacity: 0; transform: translateY(6px) scale(.97); } }
 
@@ -264,8 +287,13 @@ select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmln
 
 /* ——— The swarm, and the light each page sits in ——— */
 .swarm { position: fixed; inset: 0; width: 100%; height: 100lvh; z-index: -1; pointer-events: none; }
+/* One sky behind everything. Each page looks at its own part of it, and scrolling pans across. */
+.night { position: fixed; z-index: -3; left: 50%; top: 0; width: max(108vw, 104lvh); aspect-ratio: 1400/2600; margin-left: calc(max(108vw, 104lvh) / -2); pointer-events: none; will-change: transform; }
+.night::before { content: ""; position: absolute; inset: 0; background: url(../assets/night-sky.webp) center/100% 100%; animation: breathe 48s ease-in-out infinite alternate; }
+body.calm .night::before { animation: none; }
+@keyframes breathe { from { transform: scale(1); } to { transform: scale(1.07) rotate(1.3deg); } }
 body::before { content: ""; position: fixed; inset: 0; height: 100lvh; z-index: -2; pointer-events: none; transition: opacity .8s;
-  background: radial-gradient(90vmax 60vmax at 78% -8%, rgba(var(--glow),.34), transparent 62%), radial-gradient(70vmax 56vmax at -12% 46%, rgba(var(--glow2),.13), transparent 60%), radial-gradient(80vmax 60vmax at 108% 104%, rgba(var(--glow),.20), transparent 62%); }
+  background: radial-gradient(90vmax 60vmax at 78% -8%, rgba(var(--glow),.20), transparent 62%), radial-gradient(70vmax 56vmax at -12% 46%, rgba(var(--glow2),.08), transparent 60%), radial-gradient(80vmax 60vmax at 108% 104%, rgba(var(--glow),.12), transparent 62%); }
 body[data-route=markets] { --glow: 34,140,120; --glow2: 90,90,220; }
 body[data-route=activity] { --glow: 190,70,84; --glow2: 40,150,120; }
 body[data-route=tvl] { --glow: 40,92,220; --glow2: 60,190,210; }
@@ -282,12 +310,14 @@ body[data-route=watchlist] { --glow: 190,140,60; --glow2: 90,90,220; }
 .no-swarm .section.content > .page-head:first-child { min-height: 0 !important; } .no-swarm #tokenPage > .token-banner { padding-top: 24px !important; } .no-swarm .section.content { padding-top: 40px; }
 .page-head h1, .token-name { font-size: clamp(52px, 7vw, 104px); line-height: .96; }
 .token-name { font-size: clamp(40px, 5vw, 76px); }
-.page-head p { color: #c3c4da; }
+.page-head p { color: #d2d3e6; }
+/* words that sit straight on the sky */
+.figures, .page-head, .page-meta, .filters, .block-head, .rail-wrap h2, .token-banner, .note { text-shadow: 0 0 10px rgba(7,8,24,.95), 0 0 3px rgba(7,8,24,.9); } :is(.figures, .page-head, .page-meta, .block-head) { --muted: #c0c2da; }
 h1 .w { display: inline-block; white-space: nowrap; } h1 .w i { display: inline-block; font-style: normal; animation: letter .9s var(--ease) both; animation-delay: calc(var(--i)*26ms + 80ms); }
 @keyframes letter { from { opacity: 0; transform: translateY(.55em) rotate(7deg); filter: blur(7px); } }
 
 /* Glass, lit from above by the page's own colour */
-.panel { background: linear-gradient(170deg, rgba(var(--glow),.20), rgba(18,20,42,.74) 34%, rgba(12,14,32,.80)); box-shadow: inset 0 1px 0 rgba(255,255,255,.09), inset 0 0 0 1px rgba(160,170,255,.07), 0 24px 60px -30px rgba(0,0,0,.7); border-radius: 22px; }
+.panel { background: linear-gradient(170deg, rgba(var(--glow),.20), rgba(15,17,38,.84) 34%, rgba(11,13,30,.88)), rgba(11,13,30,.5); box-shadow: inset 0 1px 0 rgba(255,255,255,.09), inset 0 0 0 1px rgba(160,170,255,.07), 0 24px 60px -30px rgba(0,0,0,.7); border-radius: 22px; }
 .gov-card, .wallet-card, .nft-card, .bridge-node { box-shadow: inset 0 0 0 1px rgba(160,170,255,.09); }
 .fig { border-left: 0; padding-left: 0; } .fig .v { font-size: clamp(27px, 2.3vw, 36px); font-weight: 500; letter-spacing: -.025em; } .fig .l { color: #c3c4da; }
 .token-avatar.is-letter { color: #fff; background: linear-gradient(145deg, hsl(var(--h) 62% 58%), hsl(calc(var(--h) + 38) 58% 34%)); box-shadow: inset 0 1px 1px rgba(255,255,255,.3); }
@@ -300,7 +330,7 @@ h1 .w { display: inline-block; white-space: nowrap; } h1 .w i { display: inline-
 /* The day's movers: a rail to swipe */
 .rail-wrap { margin: 0 calc(var(--gut) * -1); } .rail-wrap h2 { padding: 34px var(--gut) 0; font: 500 clamp(28px, 3vw, 40px)/1.05 var(--display); color: var(--ink); letter-spacing: -.015em; } .mover .spark polyline { stroke: currentColor; } .mover .spark polygon { fill: currentColor; opacity: .2; }
 .filter-row { display: flex; align-items: center; gap: 6px 14px; } .rail { display: flex; gap: 14px; padding: 18px var(--gut) 18px; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-left: var(--gut); scrollbar-width: none; } .rail::-webkit-scrollbar { display: none; }
-.mover { position: relative; flex: 0 0 206px; height: 214px; padding: 16px; border-radius: 22px; overflow: hidden; scroll-snap-align: start; --c: 255,110,84; background: linear-gradient(165deg, rgba(var(--c),.36), rgba(var(--c),.07) 58%, rgba(12,14,32,.7)); box-shadow: inset 0 1px 0 rgba(255,255,255,.14), inset 0 0 0 1px rgba(var(--c),.22); transition: transform .4s var(--ease), box-shadow .4s; }
+.mover { position: relative; flex: 0 0 206px; height: 214px; padding: 16px; border-radius: 22px; overflow: hidden; scroll-snap-align: start; --c: 255,110,84; background: linear-gradient(165deg, rgba(var(--c),.36), rgba(var(--c),.07) 58%, rgba(12,14,32,.7)), rgba(12,14,32,.55); box-shadow: inset 0 1px 0 rgba(255,255,255,.14), inset 0 0 0 1px rgba(var(--c),.22); transition: transform .4s var(--ease), box-shadow .4s; }
 .mover.up { --c: 54,214,150; } .mover:not(.up):not(.down) { --c: 120,130,220; }
 .mover:hover { transform: translateY(-6px); box-shadow: inset 0 1px 0 rgba(255,255,255,.2), inset 0 0 0 1px rgba(var(--c),.5), 0 26px 50px -24px rgba(var(--c),.7); } .mover:active { transform: scale(.97); }
 .mover strong { color: var(--ink); font-size: 16px; } .mover b { display: block; margin-top: 12px; font: 500 34px/1 var(--font); letter-spacing: -.035em; } .mover small { display: block; margin-top: 6px; font-size: 14px; color: #d3d4e6; }
@@ -328,8 +358,9 @@ h1 .w { display: inline-block; white-space: nowrap; } h1 .w i { display: inline-
 @media (max-width: 760px) {
   .two, .feed-grid { grid-template-columns: minmax(0,1fr); } .span2 { grid-column: auto; }
   .search-btn span, .search-btn kbd, #connectBtn span { display: none; } .search-btn { width: 44px; height: 44px; justify-content: center; padding: 0; } .topbar-actions { gap: 8px; } .topbar #connectBtn { display: none; } .unit button { width: 40px; height: 38px; }
-  .sky { height: calc(100svh - var(--top) - 104px); min-height: 600px; max-height: 860px; } .sky::before { content: ""; position: absolute; inset: 58% 0 0; z-index: 1; background: linear-gradient(transparent, rgba(9,11,26,.72) 34%, var(--bg)); pointer-events: none; }
-  .sky-copy { top: auto; bottom: 62px; transform: none; width: auto; right: var(--gut); } .sky h1 { font-size: clamp(38px, 11.4vw, 52px); line-height: .98; } .sky p:not(.sky-key), .sky-key span { display: none; } .hero-cta { margin-top: 20px; flex-wrap: nowrap; } .hero-cta a { flex: 1; min-height: 52px; } .sky .sky-key { right: var(--gut); bottom: 10px; font-size: 13px; line-height: 1.4; }
+  .cue { left: auto; right: 26px; bottom: 300px; } .stage { height: calc(100svh - var(--top) - 58px); } .orbits > a { left: 50%; top: 60%; } .sun { width: 74px; height: 74px; } .sun img { width: 44px; height: 44px; } .stage header p { font-size: 15px; margin-top: 10px; } .tide-read { top: auto; bottom: 30px; right: auto; left: var(--gut); justify-items: start; }
+  .sky-copy::before { content: ""; position: absolute; z-index: -1; inset: -30px calc(var(--gut) * -1) -220px; background: linear-gradient(transparent, rgba(9,11,26,.66) 30%, rgba(9,11,26,.9)); pointer-events: none; }
+  .sky-copy { top: auto; bottom: 166px; --y0: 0px; width: auto; right: var(--gut); } .sky h1 { font-size: clamp(38px, 11.4vw, 52px); line-height: .98; } .sky p:not(.sky-key), .sky-key span { display: none; } .hero-cta { margin-top: 20px; flex-wrap: nowrap; } .hero-cta a { flex: 1; min-height: 52px; } .sky .sky-key { right: var(--gut); bottom: 114px; font-size: 13px; line-height: 1.4; }
   .section.content { padding-top: 0; } .section.content > .page-head:first-child { min-height: 414px; margin-bottom: 22px; gap: 12px; } .page-head p { font-size: 15.5px; margin-top: 10px; } #tokenPage > .token-banner { padding-top: 262px; }
   .panel { padding: 18px 16px; } .figures { grid-template-columns: 1fr 1fr; gap: 22px 16px; } .fig { padding: 0; }
   .calc-box { grid-template-columns: 1fr; } .data-table th, .data-table td { padding: 11px 9px; } .token-meta span { max-width: 17ch; }
@@ -371,7 +402,8 @@ h1 .w { display: inline-block; white-space: nowrap; } h1 .w i { display: inline-
   .chart-wrap.tall { height: 240px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .panel, .block, .figures, .rail { animation: none; }
+  .panel, .block, .figures, .rail { animation: none; } .sky-track, .track { height: auto; } .sky, .stage { position: relative; top: 0; } #chRain, #chTide, .cue { display: none; }
+  .night::before { animation: none; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
   .tape { overflow-x: auto; } .tape-run { animation: none !important; } ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
