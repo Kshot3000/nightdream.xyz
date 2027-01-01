@@ -452,35 +452,30 @@ test("the install manifest is valid and its icons exist at the stated size", () 
   assert.ok(m.icons.some((i) => i.purpose === "maskable"));
 });
 
-/* ——— The swarm behind the pages ——— */
-function swarmCtx() {
-  const ctx = { matchMedia: () => ({ matches: false }), performance: { now: () => 0 }, Float32Array };
-  ctx.window = ctx;
-  vm.createContext(ctx);
-  vm.runInContext(read("js/swarm.js"), ctx);
-  return ctx.SWARM;
-}
-test("every page has a swarm shape, and it stays finite and on screen with or without data", () => {
-  const S = swarmCtx(), routes = [...read("index.html").matchAll(/data-section="([a-z]+)"/g)].map((m) => m[1]);
-  const data = {
-    markets: [5, -3, 0, 900, -99], activity: { share: 1, beads: [{ y: 0, buy: true, w: 1 }] }, tvl: [3, 3, 3], dex: [9, 0, 1],
-    staking: [{ s: 1, over: true }, { s: 0, over: false }], governance: { yes: 0, no: 4, abstain: 0 }, token: { v: [1, 1], up: true },
-  };
-  assert.ok(routes.length >= 11);
-  for (const r of routes) for (const d of [undefined, null, data[r]]) {
-    assert.ok(S.SHAPES[r], r);
-    const make = S.SHAPES[r].make(d), R = S.rng(3);
-    for (let i = 0; i < 1500; i++) {
-      const p = make(R);
-      assert.ok(p.length === 4 && p.slice(0, 3).every((v) => Number.isFinite(v) && Math.abs(v) < 2.7) && p[3].every((c) => c >= 0 && c < 2.5), `${r}: ${p}`);
-    }
+/* ——— Bright and dark ——— */
+test("bright and dark define the same colours, and text on both is readable", () => {
+  const css = read("css/styles.css"), vars = (block) => Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#[0-9a-f]{3,6})\b/gi)].map((m) => [m[1], m[2]]));
+  const day = vars(css.match(/:root\s*\{([\s\S]*?)\}/)[1]), night = vars(css.match(/\[data-theme="?dark"?\]\s*\{([\s\S]*?)\}/)[1]);
+  const lum = (h) => { if (h.length === 4) h = "#" + [...h.slice(1)].map((c) => c + c).join(""); const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  for (const [name, t] of [["bright", day], ["dark", night]]) for (const k of ["ink", "text", "mut", "up", "down", "link"]) for (const bg of ["bg", "soft"]) {
+    assert.ok(t[k] && t[bg], `${name} ${k} ${bg}`);
+    assert.ok(ratio(t[k], t[bg]) >= 4.5, `${name}: ${k} on ${bg} is ${ratio(t[k], t[bg]).toFixed(2)}`);
   }
 });
-test("the governance chamber is coloured by the real split of votes", () => {
-  const S = swarmCtx(), make = S.SHAPES.governance.make({ yes: 80, no: 20, abstain: 0 }), R = S.rng(5);
-  let yes = 0, no = 0;
-  for (let i = 0; i < 6000; i++) { const c = make(R)[3]; if (c[1] > c[0] && c[1] > c[2]) yes++; else if (c[0] > c[1] * 1.6) no++; }
-  assert.ok(Math.abs(yes / (yes + no) - 0.8) < 0.03, String(yes / (yes + no)));
+test("the saved choice is applied before the page paints, and the site opens bright", () => {
+  const html = read("index.html");
+  assert.ok(html.indexOf("nd.theme") > 0 && html.indexOf("nd.theme") < html.indexOf("css/styles.css"));
+  assert.doesNotMatch(html, /<html[^>]*data-theme/);
+  assert.match(html, /id="themeBtn"/);
+});
+test("every saved logo has a file, and its colour is usable", () => {
+  const colors = JSON.parse(read("assets/logos/colors.json")), files = new Set(readdirSync(join(ROOT, "assets/logos")));
+  assert.ok(Object.keys(colors).length > 100);
+  for (const [unit, c] of Object.entries(colors)) {
+    assert.match(unit, /^[0-9a-f]{56,120}$/); assert.ok(files.has(unit + ".webp"), unit);
+    assert.ok(c === null || (c.length === 3 && c.every((v) => v >= 0 && v <= 255)), unit);
+  }
 });
 
 /* ——— Wallet connection, with a simulated CIP-30 wallet ——— */
@@ -521,23 +516,8 @@ test("wallet: disconnecting while balances load leaves nothing behind", async ()
   assert.equal(W.state.positions.length, 0); assert.equal(W.state.updatedAt, 0); assert.equal(W.state.loading, false);
 });
 
-test("the moon names its phase and counts down to full", () => {
-  const ctx = {}; ctx.window = ctx; vm.createContext(ctx);
-  vm.runInContext(readFileSync(join(ROOT, "js/moon.js"), "utf8"), ctx);
-  const { phaseAt, describe } = ctx.MOON;
-  assert.equal(describe(0).name, "New moon"); assert.equal(describe(0.999).name, "New moon");
-  assert.equal(describe(0.12).name, "Waxing crescent"); assert.equal(describe(0.37).name, "Waxing gibbous");
-  assert.equal(describe(0.5).name, "Full moon"); assert.equal(describe(0.5).lit, 100);
-  assert.equal(describe(0.76).name, "Last quarter"); assert.equal(describe(0.9).name, "Waning crescent");
-  // full moon of 22 January 2027, 12:17 UTC; the average month can be out by up to about half a day
-  assert.ok(Math.abs(phaseAt(Date.UTC(2027, 0, 22, 12, 17)) - 0.5) < 0.025);
-  assert.ok(Math.abs(describe(phaseAt(Date.UTC(2027, 0, 1, 2))).full - 21) <= 1);
-});
-
 test("the homepage scrolls normally, with nothing pinned", () => {
-  const css = readFileSync(join(ROOT, "css/styles.css"), "utf8");
-  assert.doesNotMatch(css, /(\.sky-track|\.track|\.stage|\.sky) \{[^}]*(position: sticky|height: 2\d\dsvh)/);
-  assert.match(css, /#chRain, #chTide, \.cue \{ display: none; \}/);
-  const html = readFileSync(join(ROOT, "index.html"), "utf8");
-  for (const id of ["night", "chOrbit", "orbits", "paths", "chRain", "rocks", "chTide", "tideVal", "tideDate", "tideCh"]) assert.ok(html.includes(`id="${id}"`), id);
+  const css = read("css/styles.css"), pinned = [...css.matchAll(/([^{}]+)\{[^{}]*position: sticky/g)].map((m) => m[1].trim());
+  for (const sel of pinned) assert.doesNotMatch(sel, /hero|card|stage|track|lead/);
+  assert.doesNotMatch(css, /height: [2-9]\d\d[sl]?vh/);
 });

@@ -222,6 +222,19 @@ async function snapshotMarkets() {
   write("markets.json", { rows, fetchedAt: Date.now() });
 }
 
+/* A year of daily prices for the two headline tokens, so the long chart ranges
+   still draw when CoinGecko turns a visitor away. */
+async function snapshotHistory() {
+  const rows = {};
+  for (const id of ["cardano", "midnight-3"]) {
+    const s = await site.LIVE.chart(id, "1Y", { fresh: true });
+    if (!s || s.length < 20) throw new Error("CoinGecko history unavailable for " + id);
+    const day = new Map(s.map((p) => [Math.floor(p.t / 86400e3), [p.t, sig(p.v)]]));
+    rows[id] = [...day.values()];
+  }
+  write("history.json", { rows, fetchedAt: Date.now() });
+}
+
 async function snapshotTokens() {
   const rows = await site.LIVE.minswapAssets(6);
   if (!rows.length) throw new Error("Minswap asset index unavailable");
@@ -310,7 +323,7 @@ async function snapshotAssets() {
 
 const SECTIONS = {
   pools: snapshotPools, governance: snapshotGovernance, assets: snapshotAssets,
-  markets: snapshotMarkets, tokens: snapshotTokens, dex: snapshotDex, trades: snapshotTrades, tvl: snapshotTvl,
+  markets: snapshotMarkets, history: snapshotHistory, tokens: snapshotTokens, dex: snapshotDex, trades: snapshotTrades, tvl: snapshotTvl,
 };
 const names = Object.keys(SECTIONS);
 const results = await Promise.allSettled(names.map((n) => SECTIONS[n]()));

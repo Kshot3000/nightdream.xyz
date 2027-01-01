@@ -1,10 +1,9 @@
 /* NightDream: a picture of any token, ready to post.
-   Drawn here in the browser from the figures on the page, over the same
-   eclipse as the site's own share card, with the token's logo in the dark disc. */
+   Drawn here in the browser from the figures on the page, as one big card in
+   the token's own logo colour. */
 window.SHARE = (function () {
   "use strict";
-  const W = 1200, H = 630, SUN = { x: 905, y: 318, r: 225 };
-  const ver = () => document.querySelector('script[src*="js/share.js"]').src.split("?")[1] || "";
+  const W = 1200, H = 630, F = "$px Gabarito, system-ui, sans-serif";
   const load = (src, cross) => new Promise((ok) => {
     const i = new Image(), stop = setTimeout(() => ok(null), 6000);
     if (cross) i.crossOrigin = "anonymous"; // a logo that forbids copying would lock the whole picture
@@ -13,43 +12,38 @@ window.SHARE = (function () {
   });
   function fit(c, text, font, size, max) { do { c.font = font.replace("$", size); size -= 2; } while (c.measureText(text).width > max && size > 18); }
 
-  async function draw(t) {
+  async function draw(t, look) {
     const fmt = window.ND.fmt, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
-    const c = cv.getContext("2d"), src = window.ND.safeImg(t.image);
-    const [bg, logo] = await Promise.all([load("assets/share-token.jpg?" + ver()), src ? load(src, true) : null, document.fonts && document.fonts.load('600 60px "Bodoni Moda"').catch(() => {})]);
-    c.fillStyle = "#090b1a"; c.fillRect(0, 0, W, H);
-    if (bg) c.drawImage(bg, 0, 0, W, H);
-    const shade = c.createLinearGradient(0, 0, 700, 0); shade.addColorStop(0, "rgba(6,7,20,.62)"); shade.addColorStop(0.7, "rgba(6,7,20,.34)"); shade.addColorStop(1, "rgba(6,7,20,0)");
-    c.fillStyle = shade; c.fillRect(0, 0, 700, H);
+    const c = cv.getContext("2d"), src = look.logo, x = 70, r = 190, cx = 950, cy = 250;
+    const [logo] = await Promise.all([src ? load(src, /^https/.test(src)) : null, document.fonts && document.fonts.load("800 60px Gabarito").catch(() => {})]);
+    c.fillStyle = look.bg; c.fillRect(0, 0, W, H);
 
-    // the token inside the eclipse
-    const r = 118;
-    c.save(); c.beginPath(); c.arc(SUN.x, SUN.y, r, 0, 7); c.clip();
-    if (logo) c.drawImage(logo, SUN.x - r, SUN.y - r, r * 2, r * 2);
-    else { c.fillStyle = "#1a1d3c"; c.fillRect(SUN.x - r, SUN.y - r, r * 2, r * 2); c.fillStyle = "#f0d79a"; c.textAlign = "center"; c.textBaseline = "middle"; fit(c, t.ticker.slice(0, 6), "600 $px Geist, system-ui, sans-serif", 96, r * 1.6); c.fillText(t.ticker.slice(0, 6), SUN.x, SUN.y + 4); }
+    // the logo, large, in a white ring
+    c.fillStyle = "#fff"; c.beginPath(); c.arc(cx, cy, r + 14, 0, 7); c.fill();
+    c.save(); c.beginPath(); c.arc(cx, cy, r, 0, 7); c.clip();
+    if (logo) { const k = t.unit === "lovelace" ? 1.3 : 2; c.drawImage(logo, cx - (r * k) / 2, cy - (r * k) / 2, r * k, r * k); }
+    else { c.fillStyle = look.bg; c.fillRect(cx - r, cy - r, r * 2, r * 2); c.fillStyle = look.ink; c.textAlign = "center"; c.textBaseline = "middle"; fit(c, t.ticker.slice(0, 6), "800 " + F, 150, r * 1.6); c.fillText(t.ticker.slice(0, 6), cx, cy + 6); }
     c.restore();
 
-    const up = (t.ch24 || 0) >= 0, ink = up ? "#8ff0c4" : "#ff9a82", x = 70;
-    c.textAlign = "left"; c.textBaseline = "alphabetic"; c.shadowColor = "rgba(6,7,20,.9)"; c.shadowBlur = 18;
-    c.fillStyle = "#fff6e2"; fit(c, t.name, '600 $px "Bodoni Moda", Didot, serif', 74, 560); c.fillText(t.name, x, 140);
-    c.fillStyle = "#d9d6e6"; c.font = "500 30px Geist, system-ui, sans-serif"; c.fillText(t.ticker + (t.mcap ? "   Market cap " + fmt.usd(t.mcap) : ""), x, 190);
-    c.fillStyle = "#ffffff"; fit(c, fmt.price(t), "600 $px Geist, system-ui, sans-serif", 104, 570); c.fillText(fmt.price(t), x - 4, 318);
-    c.fillStyle = ink; c.font = "600 40px Geist, system-ui, sans-serif"; c.fillText(fmt.pct(t.ch24) + " in 24 hours", x, 376);
-
-    // its last seven days
+    // its last seven days along the foot
     const v = (t.spark || []).filter(Number.isFinite);
+    c.strokeStyle = c.fillStyle = look.ink; c.textAlign = "left"; c.textBaseline = "alphabetic";
     if (v.length > 2) {
-      const lo = Math.min(...v), hi = Math.max(...v), d = hi - lo || 1, at = (i) => [x + (i / (v.length - 1)) * 520, 512 - ((v[i] - lo) / d) * 90];
-      const rising = v[v.length - 1] >= v[0], line = rising ? "#8ff0c4" : "#ff9a82";
-      c.shadowColor = line; c.shadowBlur = 16; c.strokeStyle = line; c.lineWidth = 4; c.lineJoin = "round"; c.beginPath(); v.forEach((_, i) => (i ? c.lineTo(...at(i)) : c.moveTo(...at(i)))); c.stroke();
-      c.shadowColor = "rgba(6,7,20,.9)"; c.shadowBlur = 14;
+      const lo = Math.min(...v), d = Math.max(...v) - lo || 1, at = (i) => [(i / (v.length - 1)) * (W + 20) - 10, 530 - ((v[i] - lo) / d) * 96], line = new Path2D(), area = new Path2D();
+      v.forEach((_, i) => { line.lineTo(...at(i)); area.lineTo(...at(i)); }); area.lineTo(W + 10, H); area.lineTo(-10, H); area.closePath();
+      c.globalAlpha = 0.16; c.fill(area); c.globalAlpha = 1; c.lineWidth = 9; c.lineJoin = c.lineCap = "round"; c.stroke(line);
     }
-    c.fillStyle = "#f0d79a"; c.font = "600 28px Geist, system-ui, sans-serif"; c.fillText("nightdream.xyz", x, 578);
-    c.fillStyle = "#c9c6d8"; c.font = "500 24px Geist, system-ui, sans-serif"; c.fillText((v.length > 2 ? "Last 7 days, " : "") + new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }), x + 220, 578);
+    c.fillStyle = look.ink;
+    fit(c, t.name, "700 " + F, 62, 600); c.fillText(t.name, x, 112);
+    fit(c, fmt.pct(t.ch24), "800 " + F, 168, 620); c.fillText(fmt.pct(t.ch24), x - 8, 270);
+    fit(c, fmt.price(t), "700 " + F, 62, 600); c.fillText(fmt.price(t), x, 350);
+    c.font = "600 30px Gabarito, system-ui, sans-serif"; c.fillText("24 hours" + (t.mcap ? ", market cap " + fmt.usd(t.mcap) : ""), x, 396);
+    c.font = "700 32px Gabarito, system-ui, sans-serif"; c.fillText("nightdream.xyz", x, 594);
+    c.textAlign = "right"; c.font = "600 26px Gabarito, system-ui, sans-serif"; c.fillText((v.length > 2 ? "Last 7 days, " : "") + new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }), W - x, 594);
     return cv;
   }
 
-  async function open(t) {
+  async function open(t, look) {
     const fmt = window.ND.fmt, box = document.createElement("dialog"), link = "https://nightdream.xyz/#token/" + encodeURIComponent(t.id);
     const words = `${t.name} (${t.ticker}) is at ${fmt.price(t)}, ${fmt.pct(t.ch24)} in 24 hours.`;
     box.className = "share"; box.setAttribute("aria-label", "Share " + t.ticker);
@@ -59,7 +53,7 @@ window.SHARE = (function () {
     box.addEventListener("close", () => box.remove());
     box.addEventListener("click", (e) => { if (e.target === box || e.target === q("close")) box.close(); });
     document.body.append(box); box.showModal();
-    const cv = await draw(t); cv.setAttribute("role", "img"); cv.setAttribute("aria-label", words); box.querySelector(".share-pic").append(cv);
+    const cv = await draw(t, look); cv.setAttribute("role", "img"); cv.setAttribute("aria-label", words); box.querySelector(".share-pic").append(cv);
     const blob = await new Promise((ok) => { try { cv.toBlob(ok, "image/png"); } catch (_) { ok(null); } });
     if (!blob) return;
     const name = `nightdream-${t.ticker.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.png`, file = new File([blob], name, { type: "image/png" });
