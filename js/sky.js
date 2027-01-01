@@ -12,12 +12,14 @@ uniform vec2 res; uniform float t, hz, mood, phase, mr, plain, glow; uniform vec
 ${window.MOON.CLOUD}
 const vec3 MOON = vec3(1., .90, .70);
 
-float above = 1.;
+float above = 1., cov = 1.; // cov: how much of the night sky behind is hidden by lit air
 vec3 sky(vec2 p){
   float y = max(p.y, 0.);
   vec3 c = mix(vec3(.225, .135, .235), vec3(.082, .080, .175), smoothstep(0., .30, y));
   c = mix(c, vec3(.027, .030, .066), smoothstep(.22, .85, y));
   c += vec3(.50, .21, .13) * exp(-y * 15.) * .55;
+  cov = above > 0. ? mix(1., .10, smoothstep(.0, .36, y)) : 1.;
+  c *= cov;
   // aurora: two folded curtains
   vec3 tint = mix(vec3(.95, .36, .28), vec3(.22, .82, .60), smoothstep(-.5, .5, mood));
   for (int k = 0; k < 2; k++) {
@@ -26,7 +28,7 @@ vec3 sky(vec2 p){
     float b = y - (.25 + fk*.15 + .30*(w - .5));
     float ray = .45 + .55*noise(vec2(p.x*(13. + fk*8.) + w*9., t*.12));
     float a = exp(-abs(b) * (b > 0. ? 6.5 : 24.)) * ray * smoothstep(.0, .16, y);
-    c += mix(tint, vec3(.46, .34, .92), clamp(b*2.8 + fk*.25, 0., 1.)) * a * (.34 - fk*.12);
+    c += mix(tint, vec3(.46, .34, .92), clamp(b*2.8 + fk*.25, 0., 1.)) * a * (.27 - fk*.10);
   }
   // moonlight in the air: a tight corona, a wide soft bloom, and the faint ring ice crystals make
   vec2 q = (p - moon)/mr; float d = length(q);
@@ -40,7 +42,7 @@ vec3 sky(vec2 p){
   if (d < 4.) c += mix(vec3(.50, .38, .46), MOON, exp(-out1*1.1)) * veil(q, t) * (exp(-out1*1.25)*.42 + .03) * (.35 + glow) * smoothstep(.0, .12, y) * smoothstep(4., 3., d) * smoothstep(.95, 1.02, d);
   // thin cloud across the horizon
   float cl = smoothstep(.50, .86, fbm(vec2(p.x*1.7 - t*.012, y*11.))) * exp(-y*5.);
-  c = mix(c, vec3(.30, .20, .28), cl*.42);
+  c = mix(c, vec3(.30, .20, .28), cl*.42); cov = mix(cov, 1., cl*.42);
   return c;
 }
 
@@ -68,7 +70,7 @@ void main(){
       vec2 s = m/(1. + z*.55);
       float tex = .80 + .34*fbm(s*3.4 + 4.) - .42*smoothstep(.46, .70, fbm(s*2.1 + 11.));
       float edge = smoothstep(1., .965, r);
-      c = mix(c, MOON*tex*(.045 + 1.06*lit), edge*(.55 + .45*lit)*plain);
+      c = mix(c*.4, MOON*tex*(.045 + .80*lit), edge*(.55 + .45*lit)*plain);
     }
   } else {
     float dy = -p.y;
@@ -77,7 +79,7 @@ void main(){
     float swell = fbm(vec2(x*dist*.9 + t*.04, dist*3.1 + t*.35));
     float chop = noise(vec2(x*dist*7., dist*17. + t*1.1));
     float n = (swell - .5)*.9 + (chop - .5)*.35;
-    above = 0.;
+    above = 0.; 
     c = sky(vec2(p.x + n*.10, dy*1.05 + abs(n)*.13));
     c *= mix(.72, .30, smoothstep(0., .42, dy));
     c += vec3(.010, .016, .040);
@@ -91,14 +93,14 @@ void main(){
     c += vec3(.55, .30, .22) * exp(-dy*60.) * .22;
   }
   c += (hash(gl_FragCoord.xy + fract(t)) - .5)/190.; // dither, stops banding
-  gl_FragColor = vec4(c, 1.);
+  gl_FragColor = vec4(c, p.y > 0. ? clamp(cov, 0., 1.) : 1.);
 }`;
 
-  const HZ_WIDE = 0.36, HZ_TALL = 0.485; // horizon height, from the bottom
+  const HZ_WIDE = 0.36, HZ_TALL = 0.555; // horizon height, from the bottom
   // the moon: radius, across, above the horizon (radius and height as a share of the scene's height)
-  const AT = { wide: { r: 0.182, x: 0.735, y: 0.405 }, tall: { r: 0.155, x: 0.66, y: 0.318 } }, LEAN = -0.30;
+  const AT = { wide: { r: 0.182, x: 0.735, y: 0.405 }, tall: { r: 0.136, x: 0.66, y: 0.283 } }, LEAN = -0.30;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let host, glc, cv, ctx, tip, gl, U = null;
+  let host, track, glc, cv, ctx, tip, gl, U = null;
   let W = 0, H = 0, D = 1, wide = true, visible = true, raf = 0, last = 0, t0 = performance.now();
   let stars = [], mood = 0, moodNow = 0, hover = null, pointer = { x: 0, y: 0, tx: 0, ty: 0 }, born = 0;
 
@@ -112,7 +114,7 @@ void main(){
   }
 
   function initGL() {
-    gl = glc.getContext("webgl", { antialias: false, alpha: false, powerPreference: "low-power" });
+    gl = glc.getContext("webgl", { antialias: false, alpha: true, premultipliedAlpha: true, powerPreference: "low-power" });
     if (!gl) return;
     const mk = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
     const pr = gl.createProgram();
@@ -136,12 +138,12 @@ void main(){
     D = Math.min(window.devicePixelRatio || 1, 2);
     cv.width = W * D; cv.height = H * D;
     // the sea is soft by nature, so it is rendered below screen resolution
-    const q = Math.min(1, Math.sqrt(900000 / (W * H))) * (wide ? 1 : 1.25);
+    const q = Math.min(1, Math.sqrt(900000 / (W * H))) * (wide ? 1 : 1.25) * [1, 0.8, 0.62, 0.48][window.FLIGHT.q];
     glc.width = Math.round(W * Math.min(q, D)); glc.height = Math.round(H * Math.min(q, D));
     if (gl) gl.viewport(0, 0, glc.width, glc.height);
     const a = wide ? AT.wide : AT.tall;
     moon = { x: W * a.x, y: H * (1 - (wide ? HZ_WIDE : HZ_TALL) - a.y), r: H * a.r };
-    window.MOON.place(moonc, moon.r);
+    window.MOON.size();
     layout();
   }
 
@@ -202,7 +204,7 @@ void main(){
       if (s.label || n >= (wide ? 13 : 7)) continue;
       const w = s.t.ticker.length * 8 + 62, right = s.tx + 12 + w < W - 8;
       const b = { x: right ? s.tx + 8 : s.tx - 8 - w, y: s.ty - 11, w, h: 24 };
-      if (!wide && (b.x < 4 || s.ty > H - 296)) continue; // never into the headline
+      if (!wide && (b.x < 4 || s.ty > H - 400)) continue; // never into the headline
       if (boxes.some((q) => b.x < q.x + q.w && q.x < b.x + b.w && b.y < q.y + q.h && q.y < b.y + b.h)) continue;
       boxes.push(b); s.label = right ? 1 : -1; n++;
     }
@@ -289,25 +291,35 @@ void main(){
     pointer.x += (pointer.tx - pointer.x) * 0.05; pointer.y += (pointer.ty - pointer.y) * 0.05;
     moodNow += (mood - moodNow) * 0.03;
     if (reduce.matches) moodNow = mood;
-    const hz = wide ? HZ_WIDE : HZ_TALL;
+    const hz0 = wide ? HZ_WIDE : HZ_TALL;
     if ((window.MOON.ready || window.MOON.failed) && !sweep.at) sweep.at = now;
     const ph = phaseNow(now), come = reduce.matches || window.MOON.failed ? 1 : sweep.at ? Math.min(1, (now - (sweep.first || (sweep.first = now))) / 1400) : 0;
-    window.MOON.draw({
+    // where the moon rests on this scene; the flight moves it from there as the page scrolls
+    const rest = {
       busy: reduce.matches || now - sweep.at < sweep.ms + 100 || now - sweep.first < 1600 || Math.abs(pointer.tx - pointer.x) + Math.abs(pointer.ty - pointer.y) > 0.01,
-      t: t + 40, phase: ph, show: come, turn: LEAN, x: moon.x - pointer.x * 0.012 * H, y: moon.y + pointer.y * 0.012 * H,
+      t: t + 40, phase: ph, show: come, turn: LEAN, ecl: 0, near: 0, x: moon.x - pointer.x * 0.012 * H, y: moon.y + pointer.y * 0.012 * H, r: moon.r,
       lib: reduce.matches ? [0, 0] : [Math.sin(t * 0.11) * 0.075 + pointer.x * 0.09, Math.sin(t * 0.083 + 1) * 0.055 - pointer.y * 0.07],
-    });
-    if (gl && U) {
+    };
+    const { m, lift, up } = window.FLIGHT.hero(rest, W, H);
+    window.MOON.draw(m);
+    const sky = { x: m.x, y: m.y - m.top, r: m.r };
+    const hz = hz0 - up * (hz0 + 0.42); // lifting off: the sea falls away below
+    glc.style.opacity = lift > 0.7 ? 1 - Math.min(1, (lift - 0.7) / 0.2) : 1;
+    if (gl && U && lift < 0.9) {
       gl.uniform2f(U.res, glc.width, glc.height);
       gl.uniform1f(U.t, t + 40); gl.uniform1f(U.hz, hz); gl.uniform1f(U.mood, moodNow);
-      gl.uniform1f(U.phase, ph); gl.uniform1f(U.mr, moon.r / H); gl.uniform1f(U.plain, window.MOON.failed ? 1 : 0);
-      gl.uniform1f(U.glow, (0.5 - 0.5 * Math.cos(ph * 2 * Math.PI)) * come);
-      gl.uniform2f(U.moon, moon.x / H, 1 - hz - moon.y / H);
+      gl.uniform1f(U.phase, m.phase); gl.uniform1f(U.mr, sky.r / H); gl.uniform1f(U.plain, window.MOON.failed ? 1 : 0);
+      gl.uniform1f(U.glow, (0.5 - 0.5 * Math.cos(m.phase * 2 * Math.PI)) * come);
+      gl.uniform2f(U.moon, sky.x / H + pointer.x * 0.012, 1 - hz - sky.y / H + pointer.y * 0.012);
       gl.uniform2f(U.drift, pointer.x, pointer.y);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     ctx.setTransform(D, 0, 0, D, 0, 0);
     ctx.clearRect(0, 0, W, H);
+    const shown = 1 - Math.min(1, lift / 0.26);
+    cv.style.opacity = shown;
+    if (shown <= 0) return;
+    if (lift > 0) ctx.translate(0, up * H * 1.1);
     const age = now - born;
     ctx.globalCompositeOperation = "lighter";
     for (const s of stars) {
@@ -353,7 +365,7 @@ void main(){
   function loop(now) {
     raf = 0;
     if (!visible || document.hidden || reduce.matches) return;
-    if (now - last > 30) { last = now; frame(now); }
+    if (now - last > (window.FLIGHT.moving ? 12 : 30)) { last = now; frame(now); }
     raf = requestAnimationFrame(loop);
   }
   function wake() {
@@ -388,7 +400,7 @@ void main(){
     if (reduce.matches) frame(performance.now());
   }
 
-  const onMoon = (e) => { const b = cv.getBoundingClientRect(); return Math.hypot(e.clientX - b.left - moon.x, e.clientY - b.top - moon.y) < moon.r; };
+  const onMoon = (e) => { if (window.FLIGHT.lift > 0.03) return false; const b = cv.getBoundingClientRect(); return Math.hypot(e.clientX - b.left - moon.x, e.clientY - b.top - moon.y) < moon.r; };
   const hideMoon = () => { tip.hidden = true; tip.dataset.moon = ""; meteor = null; };
   function showMoon() {
     hover = null; tip.dataset.moon = "1"; const d = window.MOON.describe(phase);
@@ -402,14 +414,14 @@ void main(){
   }
 
   function mount(el) {
-    host = el;
+    host = el; track = el.closest(".sky-track") || el;
     glc = host.querySelector(".sky-gl"); moonc = host.querySelector(".sky-moon"); cv = host.querySelector(".sky-stars"); tip = host.querySelector(".sky-tip");
     ctx = cv.getContext("2d");
     try { initGL(); } catch (_) { gl = null; }
     if (!gl) host.classList.add("no-gl"); // CSS paints a still sky instead
     glc.addEventListener("webglcontextlost", (e) => { e.preventDefault(); gl = null; host.classList.add("no-gl"); });
     new ResizeObserver(() => { size(); wake(); if (reduce.matches && W) frame(performance.now()); }).observe(host);
-    new IntersectionObserver((en) => { visible = en[0].isIntersecting; wake(); }).observe(host);
+    new IntersectionObserver((en) => { visible = en[0].isIntersecting; wake(); }).observe(track);
     document.addEventListener("visibilitychange", wake);
     host.addEventListener("pointermove", (e) => {
       if (e.pointerType === "mouse") {
@@ -431,5 +443,5 @@ void main(){
     size(); wake();
     window.MOON.mount(moonc, wake);
   }
-  return { mount, setTokens, setTrades, moonPhase: window.MOON.phaseAt };
+  return { mount, size, setTokens, setTrades, moonPhase: window.MOON.phaseAt };
 })();

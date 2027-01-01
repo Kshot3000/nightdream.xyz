@@ -197,7 +197,7 @@
     } else if (currentRoute === "token") {
       const v = currentToken && currentToken.spark || [];
       SWARM.show("token", v.length > 1 ? { v, up: v[v.length - 1] >= v[0] } : null, currentToken ? currentToken.id + v.length + ND.unit : "");
-    } else SWARM.show(currentRoute);
+    } else if (currentRoute !== "overview" || !FLIGHT.tide) SWARM.show(currentRoute);
   }
   let tvlShape = null;
   const symFor = (t) => (ND.inAda() && t.unit !== "lovelace" ? "₳" : "$");
@@ -225,6 +225,7 @@
   function navigate(hash) { if (location.hash === hash) render(); else location.hash = hash; }
   function show(route) {
     currentRoute = route;
+    FLIGHT.route(route);
     $$(".section").forEach((p) => p.classList.toggle("visible", p.dataset.section === route));
     $$(".nav-item,.dock a").forEach((a) => {
       const on = a.dataset.route === route || (route === "token" && a.dataset.route === "markets");
@@ -333,7 +334,7 @@
   };
   RETRY.trades = () => { Trades.pools = null; Trades.next = 0; Trades.failed = false; clearTimeout(Trades.timer); Trades.timer = 0; paintTrades(); Trades.start(); };
   function paintTrades() {
-    SKY.setTrades(Trades.list());
+    SKY.setTrades(Trades.list()); FLIGHT.setTrades(Trades.list());
     if (currentRoute === "overview") paintOverviewTrades();
     if (currentRoute === "activity") { paintActivity(); scene(); }
     if (currentRoute === "token" && currentToken) paintTokenTrades();
@@ -382,7 +383,7 @@
     $("#ovMovers").innerHTML = [...byCh.slice(0, 4), ...byCh.slice(-4)].map(moveRow).join("");
     $("#ovTrending").innerHTML = main.filter((t) => t.ticker !== "ADA").sort((a, b) => (b.vol || 0) - (a.vol || 0)).slice(0, 8).map((t) => `
       <a class="list-row" href="${tokenHref(t)}"><span class="token-cell">${icon(t, 1)}<span class="token-meta"><strong>${esc(t.ticker)}</strong><span>${esc(t.name)}</span></span></span><span class="r">${fmt.usd(t.vol)}</span></a>`).join("");
-    SKY.setTokens(T.filter((t) => t.cg));
+    SKY.setTokens(T.filter((t) => t.cg)); FLIGHT.setTokens(T, (t) => icon(t));
     paintTokenHeat(); paintTape(); paintFresh();
   }
   const moveRow = (t) => `<a class="list-row" href="${tokenHref(t)}"><span class="token-cell">${icon(t, 1)}<span class="token-meta"><strong>${esc(t.ticker)}</strong><span>${fmt.price(t)}</span></span></span><span class="r ${chClass(t.ch24)}">${fmt.pct(t.ch24)}</span></a>`;
@@ -411,6 +412,7 @@
     if (currentRoute !== "overview") return;
     $("#ovTvlPanel").hidden = !d;
     if (!d) return;
+    FLIGHT.setTvl(d.history);
     const h = d.history, last = h[h.length - 1].v, wk = at(h, 7);
     const el = $("#ovTvlValue");
     el.innerHTML = `<span>${fmt.dollar(last)}</span><small class="${chClass(last - wk)}">${fmt.pct((last / wk - 1) * 100)} in 7 days</small>`;
@@ -1144,7 +1146,7 @@
 
   async function boot() {
     bind(); paintUnit();
-    SKY.mount($("#sky")); SWARM.mount($("#swarm"));
+    FLIGHT.mount(); SKY.mount($("#sky")); SWARM.mount($("#swarm"));
     $$(".page-head h1, .sky h1").forEach(byLetter);
     show(ROUTES[parseHash().route] ? parseHash().route : "overview");
     Trades.seed();

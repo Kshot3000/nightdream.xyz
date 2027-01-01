@@ -26,7 +26,7 @@
   <link rel="preconnect" href="https://api.coingecko.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..700;1,6..96,400..700&family=Geist:wght@400..700&display=swap" rel="stylesheet" />
   <link rel="canonical" href="https://nightdream.xyz/" />
-  <link rel="stylesheet" href="./css/styles.css?v=20270101a" />
+  <link rel="stylesheet" href="./css/styles.css?v=20270101b" />
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3316742664595468"
      crossorigin="anonymous"></script>
   <meta name="google-adsense-account" content="ca-pub-3316742664595468" />
@@ -39,6 +39,7 @@
       <span class="muted">NightDream is a live analytics desk — prices, charts, and wallet features all run in your browser. Please enable JavaScript to continue.</span>
     </div>
   </noscript>
+  <div class="night" id="night" aria-hidden="true"></div>
   <canvas class="swarm" id="swarm" aria-hidden="true"></canvas>
   <div class="app">
     <header class="topbar">
@@ -75,7 +76,7 @@
       <main id="main" tabindex="-1">
         <!-- OVERVIEW -->
         <section id="overview" class="section visible" data-section="overview">
-          <div class="sky" id="sky">
+          <div class="sky-track"><div class="sky" id="sky">
             <canvas class="sky-gl" aria-hidden="true"></canvas>
             <canvas class="sky-moon" aria-hidden="true"></canvas>
             <canvas class="sky-stars" role="img" aria-label="Every tracked token shown as a light over a moonlit sea. Tokens that rose in the last 24 hours are stars above the horizon, tokens that fell sink below it. The same figures are in the Tokens table."></canvas>
@@ -88,8 +89,10 @@
               </div>
             </div>
             <p class="sky-key">Each light is a token. Above the horizon it rose today, below it fell. <span>Further right is a larger market cap. </span>Shooting stars are the latest trades.</p>
+            <div class="totality" aria-hidden="true"></div>
+            <i class="cue" aria-hidden="true"></i>
             <div class="sky-tip" hidden></div>
-          </div>
+          </div></div>
           <div class="content">
             <section class="rail-wrap" aria-label="Moving most today"><h2>Moving most today</h2><div class="rail" id="ovRail"></div></section>
             <div class="figures" id="overviewStats"></div>
@@ -111,6 +114,12 @@
               </section>
             </div>
             <div class="ad-slot" data-ad="ov-top"></div>
+          </div>
+          <section class="track" id="chOrbit" aria-labelledby="chOrbitH"><div class="stage">
+            <header><h2 id="chOrbitH">Cardano has its own gravity</h2><p>The largest tokens, circling ADA. Closer and bigger means a larger market cap, and a faster orbit means heavier trading today.</p></header>
+            <div class="orbits" id="orbits"><canvas id="paths" aria-hidden="true"></canvas><a class="sun" href="#token/ADA" aria-label="ADA"><img src="./assets/ecosystem/cardano.svg" alt="" /></a></div>
+          </div></section>
+          <div class="content">
             <section class="block">
               <div class="block-head"><h2>The market at a glance</h2><p>Tile size is market cap. Colour is the 24-hour move. ADA is left out so the rest is readable.</p></div>
               <div class="heat" id="heat"></div>
@@ -129,6 +138,16 @@
                 <div id="ovTrending"></div>
               </section>
             </div>
+          </div>
+          <section class="track" id="chRain" aria-labelledby="chRainH"><div class="stage">
+            <canvas id="rocks" aria-hidden="true"></canvas>
+            <header><h2 id="chRainH">Every trade leaves a mark</h2><p>Real trades from Cardano's busiest pools, landing as meteors. Green is a buy, coral is a sale. <a href="#activity">See them all</a></p></header>
+          </div></section>
+          <section class="track" id="chTide" aria-labelledby="chTideH" hidden><div class="stage">
+            <header><h2 id="chTideH">A year of tides</h2><p>Keep scrolling to run the last twelve months of value locked on Cardano.</p></header>
+            <div class="tide-read"><b id="tideVal"></b><span id="tideDate"></span><span id="tideCh"></span></div>
+          </div></section>
+          <div class="content">
             <section class="panel" id="ovTvlPanel">
               <div class="panel-head"><div><h2><a href="#tvl">Value locked on Cardano</a></h2><div class="big" id="ovTvlValue"></div></div><a class="more" href="#tvl">By protocol</a></div>
               <div class="chart-wrap tall"><canvas id="ovTvlChart"></canvas></div>
@@ -479,17 +498,18 @@
 
 <div class="toast-host" id="toastHost" aria-live="polite"></div>
 
-  <script src="./js/tokens.js?v=20270101a"></script>
+  <script src="./js/tokens.js?v=20270101b"></script>
   <!-- optional, gitignored runtime config (see js/config.example.js); a 404 here is expected and harmless -->
   <script src="./js/config.local.js"></script>
-  <script src="./js/charts.js?v=20270101a"></script>
-  <script src="./js/live.js?v=20270101a"></script>
-  <script src="./js/data.js?v=20270101a"></script>
-  <script src="./js/wallet.js?v=20270101a"></script>
-  <script src="./js/moon.js?v=20270101a"></script>
-  <script src="./js/sky.js?v=20270101a"></script>
-  <script src="./js/swarm.js?v=20270101a"></script>
-  <script src="./js/app.js?v=20270101a"></script>
-  <script src="./js/ads.js?v=20270101a"></script>
+  <script src="./js/charts.js?v=20270101b"></script>
+  <script src="./js/live.js?v=20270101b"></script>
+  <script src="./js/data.js?v=20270101b"></script>
+  <script src="./js/wallet.js?v=20270101b"></script>
+  <script src="./js/moon.js?v=20270101b"></script>
+  <script src="./js/sky.js?v=20270101b"></script>
+  <script src="./js/swarm.js?v=20270101b"></script>
+  <script src="./js/flight.js?v=20270101b"></script>
+  <script src="./js/app.js?v=20270101b"></script>
+  <script src="./js/ads.js?v=20270101b"></script>
 </body>
 </html>

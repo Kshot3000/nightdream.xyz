@@ -103,6 +103,8 @@ index.html        app shell and all pages
 css/styles.css    the whole look
 js/sky.js         the moonlit sea (WebGL) and token lights
 js/moon.js        the moon: real surface and relief maps, lit at tonight's phase
+js/swarm.js       particle shapes behind each page, the star field and meteors
+js/flight.js      the homepage scroll: lift-off and eclipse, token orbits, trade meteors, a year of TVL
 js/charts.js      canvas charts: line, candles, donut, treemap, sparklines
 js/tokens.js      curated tokens (CoinGecko ids and on-chain units)
 js/live.js        every feed: queue, cache, fallbacks, one row format
@@ -139,7 +141,7 @@ documented in **[docs/DNS.md](docs/DNS.md)**.
 The moon is drawn from Lunar Reconnaissance Orbiter data (surface mosaic: NASA/GSFC/Arizona State University;
 elevation: NASA/GSFC), by way of the map files in the MIT-licensed [globe.gl](https://github.com/vasturiano/globe.gl)
 examples. `assets/moon-color.webp` is the near side seen straight on; `assets/moon-relief.webp` holds how the ground
-tilts east (left half) and north (right half).
+tilts east (left half) and north (right half). `assets/night-sky.webp` was computed for this site.
 
 ## License
 
