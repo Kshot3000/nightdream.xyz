@@ -21,6 +21,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { writeFileSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { checkKey } from "./coingecko-key.mjs";
 import { validateSnapshot } from "./snapshot-validate.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -194,7 +195,7 @@ async function snapshotGovernance() {
 
 /* The browser's own row mapping (js/live.js) is reused, so a saved row and a
    live row can never drift apart. */
-function loadLive() {
+function loadLive(cg) {
   const root = join(OUT, "..", "..");
   const store = new Map();
   const ctx = {
@@ -202,12 +203,14 @@ function loadLive() {
     localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
   };
   ctx.window = ctx;
-  if (process.env.COINGECKO_API_KEY) ctx.ND_CONFIG = { coingeckoDemoKey: process.env.COINGECKO_API_KEY };
+  if (cg.plan) ctx.ND_CONFIG = { coingeckoDemoKey: cg.key, coingeckoPlan: cg.plan };
   vm.createContext(ctx);
   for (const f of ["js/tokens.js", "js/live.js"]) vm.runInContext(readFileSync(join(root, f), "utf8"), ctx);
   return ctx;
 }
-const site = loadLive();
+const cg = await checkKey(process.env.COINGECKO_API_KEY);
+console.log((cg.ok ? "" : "::warning::") + cg.note);
+const site = loadLive(cg);
 const sig = (n) => (typeof n === "number" && Number.isFinite(n) ? Number(n.toPrecision(5)) : null);
 
 async function snapshotMarkets() {
