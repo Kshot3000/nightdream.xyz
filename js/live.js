@@ -352,7 +352,7 @@ window.LIVE = (function () {
     const map = { "1H": 1, "24H": 1, "7D": 7, "30D": 30, "1Y": 365 };
     return map[r] || (Number(r) > 0 ? Number(r) : 7);
   }
-  async function chart(cgId, days) {
+  async function chart(cgId, days, opts = {}) {
     const d = rangeDays(days);
     /* The markets call already carries 7 days of hourly prices, so a 7D chart
        costs no extra call. */
@@ -363,10 +363,21 @@ window.LIVE = (function () {
         return t.spark.map((v, i) => ({ t: Math.round(end - (t.spark.length - 1 - i) * step), v }));
       }
     }
+    if (d === 365 && !opts.fresh) { const s = await savedHistory(cgId, d); if (s) return s; } // the same daily prices, without a call
     const url = `${CG}/coins/${cgId}/market_chart?vs_currency=usd&days=${d}`;
     const j = await jget(url, MIN5);
-    if (!j || !j.prices) return null;
+    if (!j || !j.prices) return d >= 30 ? savedHistory(cgId, d) : null;
     return j.prices.map((p) => ({ t: p[0], v: p[1] }));
+  }
+  /* Daily prices the scheduled job saved, for when CoinGecko is turning us away. */
+  async function savedHistory(cgId, range) {
+    const d = rangeDays(range);
+    const s = await snapshot("data/snapshots/history.json", { allowStale: true }), rows = s && s.rows && s.rows[cgId];
+    if (!rows) return null;
+    const from = Date.now() - (d + 1) * 86400e3, out = rows.filter((p) => p[0] > from).map((p) => ({ t: p[0], v: p[1] }));
+    const now = window.ND && window.ND._cg && window.ND._cg.find((x) => x.cg === cgId);
+    if (now && now.price) out.push({ t: Date.now(), v: now.price });
+    return out.length > 2 ? out : null;
   }
   async function ohlc(cgId, days) {
     const d = rangeDays(days);
@@ -712,7 +723,7 @@ window.LIVE = (function () {
   return {
     markets, savedMarkets, marketsAt: () => _at, feed: () => _feed,
     chart, ohlc, detail, rangeDays, geckoWait: () => gecko.wait(),
-    minswapAssets, savedTokens, quotes, unitChart, unitCandles, trades, savedTrades, tradePools, tvl,
+    minswapAssets, savedTokens, quotes, unitChart, unitCandles, savedHistory, trades, savedTrades, tradePools, tvl,
     dexPairsAll, dexBoard, savedDexBoard, dexUp: () => dexUp, gtUp: () => gtUp,
     assetInfo, walletBalance, koiosPools, koiosGovernance, adaPrice, midnightNetwork,
     // used by scripts/koios-snapshot.mjs and the tests

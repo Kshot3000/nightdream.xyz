@@ -4,12 +4,14 @@
    live point is a DOM element, so an idle chart costs nothing. */
 window.NDCharts = (function () {
   "use strict";
-  const C = {
-    up: "#7fd8b0", down: "#ff8a70", moon: "#f0d79a", blue: "#8fb4ff",
-    grid: "rgba(236,233,225,.07)", text: "#a3a2b4", ink: "#f4efe4", hole: "#14151f",
-  };
-  const PALETTE = ["#f0d79a", "#7fd8b0", "#8fb4ff", "#ff8a70", "#c79bdc", "#e0a06c", "#9bc7c9", "#8d8ca0"];
-  const FONT = "12px Geist, system-ui, sans-serif";
+  const C = { up: "#00a866", down: "#f0325a", blue: "#0b43e0", grid: "#e7e5ee", text: "#645f76", ink: "#14121f", hole: "#fff" };
+  const PALETTE = ["#2f62ff", "#ff6a3d", "#ffcf24", "#9a5cff", "#19c590", "#ff8ac2", "#45bdff", "#a39eb6"];
+  /* Canvas text and lines follow the page's bright or dark colours. */
+  function theme() {
+    const s = getComputedStyle(document.documentElement), v = (k) => s.getPropertyValue(k).trim(), dark = document.documentElement.dataset.theme === "dark";
+    Object.assign(C, { grid: v("--line"), text: v("--mut"), ink: v("--ink"), hole: v("--soft"), up: dark ? "#2fd991" : "#00a866", down: dark ? "#ff6b82" : "#f0325a", blue: dark ? "#7d9bff" : "#0b43e0" });
+  }
+  const FONT = "600 14px Gabarito, system-ui, sans-serif";
   const reduce = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
   const easeOut = (k) => 1 - Math.pow(1 - k, 3);
   const live = new WeakMap(); // canvas → chart state
@@ -171,7 +173,7 @@ window.NDCharts = (function () {
     describe(canvas, label, `Range ${opts.range || "all"}: latest ${exact(last.v)}, ${chg >= 0 ? "up" : "down"} ${Math.abs(chg).toFixed(2)}%, high ${exact(max)}, low ${exact(min)}.`);
     const padV = (max - min || Math.abs(max) * 0.02 || 1) * 0.1;
     min = opts.zero ? 0 : min - padV; max += padV;
-    const color = opts.color || (last.v >= first.v ? C.up : C.down);
+    const tone = opts.color || (last.v >= first.v ? "up" : "down");
 
     // where the line stands now → where it is going
     const from = st.shape, to = { min, max, v: Array.from({ length: N }, (_, i) => sampleAt(data, i / (N - 1))) };
@@ -181,6 +183,7 @@ window.NDCharts = (function () {
 
     st.paint = (k) => {
       cur = st.sym;
+      const color = C[tone] || tone;
       const { ctx, w, h } = prep(canvas);
       const x0 = 2, y0 = 12, cw = w - axisPad(ctx, min, max), ch = h - 42;
       const mn = entering ? min : from.min + (min - from.min) * k, mx = entering ? max : from.max + (max - from.max) * k;
@@ -195,12 +198,8 @@ window.NDCharts = (function () {
       for (let i = 0; i < n; i++) i ? line.lineTo(X(i), Y(val(i))) : line.moveTo(X(i), Y(val(i)));
       const area = new Path2D(line);
       area.lineTo(x0 + cw, y0 + ch); area.lineTo(x0, y0 + ch); area.closePath();
-      const g = ctx.createLinearGradient(0, y0, 0, y0 + ch);
-      g.addColorStop(0, color + "52"); g.addColorStop(0.6, color + "14"); g.addColorStop(1, color + "00");
-      ctx.fillStyle = g; ctx.fill(area);
-      ctx.lineJoin = "round"; ctx.lineCap = "round";
-      ctx.strokeStyle = color + "30"; ctx.lineWidth = 7; ctx.stroke(line); // glow without a blur filter
-      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke(line);
+      ctx.fillStyle = color + "26"; ctx.fill(area);
+      ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.stroke(line);
       ctx.restore();
       // time axis
       ctx.fillStyle = C.text; ctx.textBaseline = "alphabetic";
@@ -216,10 +215,10 @@ window.NDCharts = (function () {
       const i = st.hover;
       if (settled && i >= 0 && data[i]) {
         const x = X(i), y = Y(data[i].v);
-        ctx.strokeStyle = "rgba(244,239,228,.35)"; ctx.lineWidth = 1;
+        ctx.strokeStyle = C.text; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y0 + ch); ctx.stroke();
-        ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fillStyle = C.hole; ctx.fill();
-        ctx.strokeStyle = color; ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fillStyle = C.hole; ctx.fill();
+        ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.stroke();
         ov.show(x, w, exact(data[i].v), fullTime(data[i].t, span));
       }
       if (settled) st.pick = (px) => (px < x0 - 8 || px > x0 + cw + 12 ? -1 : Math.max(0, Math.min(data.length - 1, Math.round(((px - x0) / cw) * (data.length - 1)))));
@@ -304,7 +303,7 @@ window.NDCharts = (function () {
       slices.forEach((s, i) => {
         const a = (s.pct / total) * Math.PI * 2 * k, gap = Math.min(0.025, a / 3);
         ctx.beginPath(); ctx.arc(w / 2, h / 2, r, ang + gap, ang + a - gap);
-        ctx.arc(w / 2, h / 2, r * 0.7, ang + a - gap, ang + gap, true); ctx.closePath();
+        ctx.arc(w / 2, h / 2, r * 0.58, ang + a - gap, ang + gap, true); ctx.closePath();
         ctx.fillStyle = PALETTE[Math.min(i, PALETTE.length - 1)]; ctx.fill();
         ang += a;
       });
@@ -320,7 +319,7 @@ window.NDCharts = (function () {
     const min = Math.min(...pts), max = Math.max(...pts), span = max - min || 1;
     const xy = pts.map((p, i) => `${((i / (pts.length - 1)) * w).toFixed(1)},${(h - 3 - ((p - min) / span) * (h - 6)).toFixed(1)}`);
     const col = v[v.length - 1] >= v[0] ? "var(--up)" : "var(--down)";
-    return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polygon points="0,${h} ${xy.join(" ")} ${w},${h}" fill="${col}" opacity=".13"/><polyline points="${xy.join(" ")}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round" pathLength="1"/></svg>`;
+    return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polygon points="0,${h} ${xy.join(" ")} ${w},${h}" fill="${col}" opacity=".14"/><polyline points="${xy.join(" ")}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/></svg>`;
   }
 
   /* Squarified treemap: items [{size}] → [{x,y,w,h,item}] filling w × h */
@@ -351,5 +350,5 @@ window.NDCharts = (function () {
     return out;
   }
 
-  return { drawLineChart, drawCandles, drawDonut, spark, treemap, sliceRange, PALETTE, COLORS: C };
+  return { theme, drawLineChart, drawCandles, drawDonut, spark, treemap, sliceRange, PALETTE, COLORS: C };
 })();

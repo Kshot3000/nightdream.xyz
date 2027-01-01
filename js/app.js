@@ -9,7 +9,7 @@
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
   const chClass = (n) => (n > 0 ? "up" : n < 0 ? "down" : "flat");
   const tokenHref = (t) => "#token/" + encodeURIComponent(t.id);
-  const ranges = { ovAdaRange: "7D", ovNightRange: "7D", nightRange: "7D", tokenRange: "7D", tvlRange: "1Y" };
+  const ranges = { ovAdaRange: "7D", nightRange: "7D", tokenRange: "7D", tvlRange: "1Y" };
   let chartType = "line", currentToken = null, currentRoute = "";
 
   function stored(key, fallback) {
@@ -43,8 +43,13 @@
   /* ——— Small shared pieces ——— */
   const hue = (s) => [...String(s || "?")].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
   const letter = (ticker, cls) => `<span class="${esc(cls)} is-letter" style="--h:${hue(ticker)}">${esc(String(ticker || "?").replace(/^\$/, "").charAt(0).toUpperCase() || "?")}</span>`;
+  /* Logos saved with the site load at once; the rest come from the feed. */
+  let LOGOS = {};
+  const logoSrc = (t) => (t.unit === "lovelace" ? "./assets/ecosystem/cardano.svg" : Object.hasOwn(LOGOS, t.unit || "") ? `./assets/logos/${t.unit}.webp` : safeImg(t.image));
   function icon(t, sm) {
-    const cls = "token-avatar" + (sm ? " sm" : ""), src = safeImg(t.image);
+    const cls = "token-avatar" + (sm ? " sm" : "");
+    if (t.unit === "lovelace") return `<span class="${cls} ada"><img src="${logoSrc(t)}" alt=""></span>`;
+    const src = logoSrc(t);
     /* No inline onerror: a broken image is swapped by the listener below, so no
        feed-supplied string ever lands inside JavaScript. */
     return src ? `<img class="${cls}" src="${esc(src)}" alt="" loading="lazy" decoding="async" data-fb-ticker="${esc(t.ticker)}">` : letter(t.ticker, cls);
@@ -53,6 +58,17 @@
     const img = e.target;
     if (img && img.tagName === "IMG" && img.dataset.fbTicker != null) img.outerHTML = letter(img.dataset.fbTicker, img.className);
   }, true);
+
+  /* A card in the token's own logo colour, deepened until white text reads on it. */
+  const light = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const SPARE = [[124, 58, 237], [0, 122, 110], [219, 39, 119], [11, 103, 205], [196, 62, 28]];
+  function tint(t) {
+    let c = t.unit === "lovelace" ? [11, 67, 224] : t.ticker === "NIGHT" && t.verified ? [43, 37, 104] : LOGOS[t.unit] || SPARE[hue(t.ticker) % SPARE.length];
+    const bright = light(c) > 0.3;
+    if (!bright) while (1.05 / (light(c) + 0.05) < 4.6) c = c.map((v) => v * 0.94);
+    return { bg: `rgb(${c.map(Math.round).join(",")})`, ink: bright ? "#14121f" : "#fff" };
+  }
+  const tintStyle = (t) => { const c = tint(t); return `--t:${c.bg};--ti:${c.ink}`; };
 
   const DEX_LOGOS = { Minswap: "minswap.png", SundaeSwap: "sundaeswap.png", WingRiders: "wingriders.png", VyFi: "vyfi.png" };
   const dexCell = (name) => `<span class="dex-cell">${DEX_LOGOS[name] ? `<img src="./assets/ecosystem/${DEX_LOGOS[name]}" alt="" loading="lazy">` : ""}<span>${esc(name || "—")}</span></span>`;
@@ -171,33 +187,32 @@
       return q;
     });
   }
-  /* The swarm behind the page takes its shape from that page's own figures. */
+  /* The picture on each page's card, made from that page's own figures. */
+  const art = (route, html) => { const el = $("#art-" + route); if (el && el.dataset.v !== html) { el.dataset.v = html; el.innerHTML = html; } };
+  const bit = (n, v, cls, text) => `<i class="${cls || ""}" style="--n:${n};--v:${v}">${text || ""}</i>`;
   function scene() {
-    const T = ND.TOKENS;
     if (currentRoute === "markets") {
-      const top = T.filter((t) => t.verified && t.ch24 != null && t.cg).sort((a, b) => b.mcap - a.mcap).slice(0, 48).map((t) => t.ch24);
-      SWARM.show("markets", top, top.length ? "live" + ND.unit : "");
+      const top = ND.TOKENS.filter((t) => t.verified && t.ch24 != null && t.cg).sort((a, b) => b.mcap - a.mcap).slice(0, innerWidth < 760 ? 34 : 60), max = Math.max(1, ...top.map((t) => Math.abs(t.ch24)));
+      art("markets", top.map((t, i) => bit(i, (4 + 46 * Math.sqrt(Math.abs(t.ch24) / max)).toFixed(1) + "%", t.ch24 < 0 ? "d" : "")).join(""));
     } else if (currentRoute === "activity") {
-      const all = Trades.list().slice(0, 60), sum = all.reduce((s, x) => s + x.usd, 0) || 1, max = Math.max(1, ...all.map((x) => x.usd));
-      const share = all.length ? all.filter((x) => x.buy).reduce((s, x) => s + x.usd, 0) / sum : .5;
-      SWARM.show("activity", { share, beads: all.slice(0, 34).map((x, i) => ({ y: 1 - (i / 17), buy: x.buy, w: Math.sqrt(x.usd / max) })) }, all.length ? Math.round(share * 8) : "");
-    } else if (currentRoute === "tvl") {
-      const h = tvlShape && tvlShape.slice(-720);
-      SWARM.show("tvl", h, h ? "live" : "");
-    } else if (currentRoute === "dex") {
-      const L = board ? board.dexes.map((d) => d.liq).sort((a, b) => b - a).slice(0, 7) : null;
-      SWARM.show("dex", L, L ? "live" : "");
-    } else if (currentRoute === "staking") {
-      const m = stake ? Math.max(...stake.rows.map((r) => r.activeStake)) : 1;
-      SWARM.show("staking", stake && stake.rows.map((r) => ({ s: r.activeStake / m, over: r.saturation > 100 })), stake ? "live" : "");
-    } else if (currentRoute === "governance") {
+      const L = Trades.list().slice(0, innerWidth < 760 ? 12 : 34), max = Math.log10(1 + Math.max(10, ...L.map((x) => x.usd)));
+      art("activity", L.map((x, i) => bit(i, Math.round(18 + 78 * (Math.log10(1 + x.usd) / max) ** 2) + "px", x.buy ? "" : "d")).join(""));
+    } else if (currentRoute === "tvl" && tvlShape) art("tvl", `<svg viewBox="0 0 100 50" preserveAspectRatio="none"><path d="${areaPath(tvlShape)}"/></svg>`);
+    else if (currentRoute === "dex" && board) {
+      const L = board.dexes.slice().sort((a, b) => b.liq - a.liq).slice(0, 6), tot = L.reduce((n, d) => n + d.liq, 0) || 1, wide = Math.min(innerWidth, 1400);
+      art("dex", L.map((d, i) => { const k = (d.liq / tot) * 100; return bit(i, Math.max(2, k).toFixed(1), (i ? i > 2 ? "m" : "d" : "") + ((k / 100) * wide < d.name.length * 9 + 30 ? " nolabel" : ""), `${esc(d.name)}<b>${k.toFixed(0)}%</b>`); }).join(""));
+    } else if (currentRoute === "staking" && stake) art("staking", stake.rows.slice(0, innerWidth < 760 ? 100 : 200).map((x, i) => bit(i, 1, x.saturation > 100 ? "d" : "")).join(""));
+    else if (currentRoute === "governance" && gov) {
       const v = { yes: 0, no: 0, abstain: 0 };
-      if (gov) gov.proposals.filter((p) => p.status === "Active" && p.tally).forEach((p) => { v.yes += p.tally.yes; v.no += p.tally.no; v.abstain += p.tally.abstain; });
-      SWARM.show("governance", v.yes + v.no ? v : null, v.yes + v.no ? "live" : "");
-    } else if (currentRoute === "token") {
-      const v = currentToken && currentToken.spark || [];
-      SWARM.show("token", v.length > 1 ? { v, up: v[v.length - 1] >= v[0] } : null, currentToken ? currentToken.id + v.length + ND.unit : "");
-    } else if (currentRoute !== "overview" || !FLIGHT.tide) SWARM.show(currentRoute);
+      gov.proposals.filter((p) => p.status === "Active" && p.tally).forEach((p) => { v.yes += p.tally.yes; v.no += p.tally.no; v.abstain += p.tally.abstain; });
+      art("governance", v.yes + v.no ? [["yes", ""], ["no", "d"], ["abstain", "m"]].filter(([k]) => v[k]).map(([k, c], i) => { const q = (v[k] / (v.yes + v.no + v.abstain)) * 100; return bit(i, Math.max(3, q).toFixed(1), c + (q < 14 ? " nolabel" : ""), `${k === "yes" ? "Yes" : k === "no" ? "No" : "Abstain"}<b>${v[k].toLocaleString()}</b>`); }).join("") : "");
+    } else if (currentRoute === "midnight") art("midnight", `<i class="crescent"></i>`);
+    else if (currentRoute === "watchlist") art("watchlist", [...watch].map(ND.getToken).filter(Boolean).slice(0, 14).map((t, i) => icon(t).replace('class="', `style="--n:${i}" class="`)).join(""));
+  }
+  /* A series as a filled shape 100 wide and 50 tall, standing on zero */
+  function areaPath(values) {
+    const step = Math.max(1, Math.floor(values.length / 90)), v = values.filter((_, i) => i % step === 0 || i === values.length - 1), max = Math.max(...v) || 1;
+    return "M0 50" + v.map((y, i) => `L${((i / (v.length - 1)) * 100).toFixed(1)} ${(50 - (y / max) * 48).toFixed(1)}`).join("") + "L100 50Z";
   }
   let tvlShape = null;
   const symFor = (t) => (ND.inAda() && t.unit !== "lovelace" ? "₳" : "$");
@@ -225,7 +240,6 @@
   function navigate(hash) { if (location.hash === hash) render(); else location.hash = hash; }
   function show(route) {
     currentRoute = route;
-    FLIGHT.route(route);
     $$(".section").forEach((p) => p.classList.toggle("visible", p.dataset.section === route));
     $$(".nav-item,.dock a").forEach((a) => {
       const on = a.dataset.route === route || (route === "token" && a.dataset.route === "markets");
@@ -253,16 +267,17 @@
     const run = $("#tapeRun");
     const list = ND.TOKENS.filter((t) => t.cg && t.vol > 0).sort((a, b) => b.vol - a.vol).slice(0, 26);
     if (!list.length) return;
-    const html = list.map((t) => `<a href="${tokenHref(t)}" tabindex="-1"><b>${esc(t.ticker)}</b><span>${fmt.price(t)}</span><span class="${chClass(t.ch24)}">${fmt.pct(t.ch24)}</span></a>`).join("");
+    const html = list.map((t) => `<a href="${tokenHref(t)}" tabindex="-1">${icon(t, 1)}<b>${esc(t.ticker)}</b><span>${fmt.price(t)}</span><span class="${chClass(t.ch24)}">${fmt.pct(t.ch24)}</span></a>`).join("");
     run.innerHTML = html + html; // the second copy makes the loop seamless
     run.style.setProperty("--dur", list.length * 4 + "s");
   }
 
   /* ——— Heatmap ——— */
   function heatColor(ch, full) {
-    const k = Math.max(-1, Math.min(1, (ch || 0) / full)), m = Math.pow(Math.abs(k), 0.7);
-    const to = k >= 0 ? [18, 150, 104] : [212, 66, 52], base = [40, 43, 78];
-    return `rgb(${base.map((b, i) => Math.round(b + (to[i] - b) * m)).join(",")})`;
+    const k = Math.max(-1, Math.min(1, (ch || 0) / full)), m = 0.16 + 0.84 * Math.pow(Math.abs(k), 0.6);
+    const [flat, up, down] = dark() ? [[46, 42, 64], [9, 138, 88], [206, 40, 72]] : [[236, 234, 243], [32, 205, 142], [255, 92, 116]];
+    const to = k >= 0 ? up : down;
+    return `rgb(${flat.map((b, i) => Math.round(b + (to[i] - b) * (k ? m : 0))).join(",")})`;
   }
   /* Tiles keep their element between updates, so they glide to a new size. */
   function paintHeat(sel, items, full) {
@@ -285,14 +300,14 @@
       Object.assign(n.style, { left: b.x + "px", top: b.y + "px", width: b.w + "px", height: b.h + "px" });
       const box = n.firstChild, fits = b.w > 38 && b.h > 26;
       box.style.setProperty("--c", heatColor(it.ch, full));
-      box.style.fontSize = Math.max(11, Math.min(30, Math.sqrt(b.w * b.h) / 6.2, (b.w - 12) / (it.label.length * 0.62))) + "px";
+      box.style.fontSize = Math.max(12, Math.min(44, Math.sqrt(b.w * b.h) / 4.6, (b.w - 12) / (it.label.length * 0.62))) + "px";
       box.firstChild.textContent = fits ? it.label : ""; box.lastChild.textContent = fits && b.h > 46 && b.w > 50 ? fmt.pct(it.ch) : "";
     });
     old.forEach((n) => n.remove());
   }
   function paintTokenHeat() {
     paintHeat("#heat", ND.TOKENS.filter((t) => t.ticker !== "ADA" && t.verified && t.mcap > 0 && t.ch24 != null)
-      .sort((a, b) => b.mcap - a.mcap).slice(0, innerWidth < 760 ? 26 : 60)
+      .sort((a, b) => b.mcap - a.mcap).slice(0, innerWidth < 760 ? 24 : 60)
       .map((t) => ({ key: t.id, size: Math.pow(t.mcap, 0.62), ch: t.ch24, label: t.ticker, href: tokenHref(t), title: `${t.name}: ${fmt.usd(t.mcap)} market cap, ${fmt.pct(t.ch24)} in 24 hours` })), 12);
   }
 
@@ -334,7 +349,6 @@
   };
   RETRY.trades = () => { Trades.pools = null; Trades.next = 0; Trades.failed = false; clearTimeout(Trades.timer); Trades.timer = 0; paintTrades(); Trades.start(); };
   function paintTrades() {
-    SKY.setTrades(Trades.list()); FLIGHT.setTrades(Trades.list());
     if (currentRoute === "overview") paintOverviewTrades();
     if (currentRoute === "activity") { paintActivity(); scene(); }
     if (currentRoute === "token" && currentToken) paintTokenTrades();
@@ -342,11 +356,12 @@
   }
   const qty = (n) => (n >= 1000 ? fmt.num(n) : Number(n).toLocaleString(undefined, { maximumSignificantDigits: 4 }));
   const tradeFail = () => emptyBox("Trades unavailable", "GeckoTerminal isn't answering right now.", "trades");
+  const ofPair = (pair) => { const k = pair.split("/")[0]; return ND.TOKENS.find((t) => t.ticker === k && t.verified) || ND.TOKENS.find((t) => t.ticker === k) || { ticker: k, unit: "" }; };
   function paintOverviewTrades() {
-    const host = $("#ovTrades"), list = Trades.list().slice(0, 8);
-    if (!list.length) { host.innerHTML = Trades.failed ? tradeFail() : skel(7, 34); return; }
-    host.innerHTML = list.map((x) => `<a class="trade ${x.buy ? "buy" : "sell"}${Trades.seen.size && !Trades.seen.has(x.id) ? " is-new" : ""}" href="https://cardanoscan.io/transaction/${esc(x.tx)}" target="_blank" rel="noopener">
-      <span><strong>${x.buy ? "Buy" : "Sell"} ${esc(x.pair)}</strong><small>${esc(x.dex)}, ${fmt.timeAgo(x.at)}</small></span><span class="${x.buy ? "up" : "down"}">${fmt.usd(x.usd)}</span></a>`).join("");
+    const host = $("#ovTrades"), list = Trades.list().filter((x) => x.usd >= 1).slice(0, 8);
+    if (!list.length) { host.innerHTML = Trades.failed ? tradeFail() : skel(6, 62); return; }
+    host.innerHTML = list.map((x) => { const t = ofPair(x.pair); return `<a class="${x.buy ? "buy" : "sell"}${Trades.seen.size && !Trades.seen.has(x.id) ? " is-new" : ""}" href="https://cardanoscan.io/transaction/${esc(x.tx)}" target="_blank" rel="noopener">
+      ${icon(t)}<span><b>${x.buy ? "Bought" : "Sold"} ${fmt.usd(x.usd)} of ${esc(t.ticker)}</b><small>${fmt.timeAgo(x.at)} on ${esc(x.dex)}</small></span></a>`; }).join("");
     list.forEach((x) => Trades.seen.add(x.id));
   }
 
@@ -354,36 +369,96 @@
   function renderOverview() {
     if (!ND.TOKENS.length) {
       const bad = ND._marketsError;
-      $("#overviewStats").innerHTML = bad ? emptyBox("Prices couldn't load", "No price source answered. Check your connection.", "markets") : skelFigs(6);
-      if (!bad) $("#ovRail").innerHTML = `<span class="mover">${skel(1, 120)}</span>`.repeat(5);
-      ["#ovMovers", "#ovTrending"].forEach((s) => { $(s).innerHTML = bad ? emptyBox("No data yet") : skel(6, 34); });
-    } else {
-      updateOverview();
-      drawPrice("#ovAdaChart", ND.getToken("ADA"), ranges.ovAdaRange);
-      drawPrice("#ovNightChart", ND.getToken("NIGHT"), ranges.ovNightRange);
-    }
+      $("#ovRise").innerHTML = bad ? emptyBox("Prices couldn't load", "No price source answered. Check your connection.", "markets") : `<span class="tok" style="--t:var(--soft);--ti:var(--mut)"></span>`.repeat(4);
+      $("#ovFall").innerHTML = ""; $("#ovTokens").innerHTML = bad ? emptyBox("No data yet") : skel(6, 60);
+    } else updateOverview();
     renderWatchPanel(); renderPfMini(); paintOverviewTrades(); Trades.start();
     paintOverviewPools(); paintOverviewTvl();
   }
-  /* The parts that change on every refresh, without restarting the charts. */
+  /* The digits of the big price roll to their new value, like a counter. */
+  function digits(el, text) {
+    if (el.dataset.v === text) return;
+    const num = (x) => [...(x || "")].filter((c) => /\d/.test(c)), was = num(el.dataset.v), now = num(text);
+    el.dataset.v = text; el.setAttribute("aria-label", text);
+    el.innerHTML = [...text].map((c) => (/\d/.test(c) ? `<i class="dg" aria-hidden="true"><b>${"0123456789".replace(/\d/g, "<u>$&</u>")}</b></i>` : `<i aria-hidden="true">${esc(c)}</i>`)).join("");
+    const col = $$(".dg", el), widths = col.map((d, i) => { const q = document.createRange(); q.selectNodeContents(d.querySelectorAll("u")[now[i]]); return q.getBoundingClientRect().width; });
+    col.forEach((d, i) => {
+      if (widths[i]) d.style.width = widths[i] + "px"; // a 1 is narrower than an 8
+      const b = d.firstChild; b.style.transform = `translateY(${-10 * (was[i] || 0)}%)`; b.offsetHeight;
+      if (!calm.matches) b.style.transition = `transform ${0.9 + i * 0.07}s cubic-bezier(.2,.8,.2,1)`;
+      b.style.transform = `translateY(${-10 * now[i]}%)`;
+    });
+  }
+  /* ADA's price as a row of columns. Hold or hover one to read that moment. */
+  const WHEN = { "24H": "The past day", "7D": "The past week", "30D": "The past month", "1Y": "The past year" };
+  const hero = { pts: [], range: "", run: 0, held: false };
+  function heroRest() {
+    const a = ND.getToken("ADA");
+    if (!a || hero.held) return;
+    digits($("#heroPrice"), fmt.price(a));
+    $("#heroCh").textContent = fmt.pct(a.ch24) + " today"; $("#heroCh").className = "pill " + chClass(a.ch24);
+    // the feed's own change figures where it has them, so this line never disagrees with the rest of the page
+    const p = hero.pts, own = hero.range === "24H" ? a.ch24 : hero.range === "7D" ? a.ch7d : null, d = own != null ? own : p.length ? (a.price / p[0].v - 1) * 100 : null;
+    if (hero.miss) { $("#heroWhen").textContent = "That range isn't loading right now"; return; }
+    $("#heroWhen").textContent = WHEN[hero.range || "7D"] + (d == null || !Number.isFinite(d) ? "" : ` ${fmt.pct(d)}`);
+  }
+  async function drawHero() {
+    const a = ND.getToken("ADA"), range = ranges.ovAdaRange, run = ++hero.run, host = $("#heroBars");
+    if (!a) return;
+    host.classList.add("wait");
+    // every range comes from data already here, so switching never waits on a rate limit
+    const s = await (range.endsWith("H") || range === "7D" ? history(a, "7D") : LIVE.savedHistory(a.cg, range).then((x) => x || history(a, range))).catch(() => null);
+    if (run !== hero.run) return;
+    host.classList.remove("wait");
+    if (!s || s.length < 3) { hero.miss = true; heroRest(); return; }
+    hero.miss = false;
+    const n = innerWidth < 760 ? 26 : 60, cut = NDCharts.sliceRange(s, range);
+    hero.pts = Array.from({ length: n }, (_, i) => cut[Math.round((i / (n - 1)) * (cut.length - 1))]); hero.range = range;
+    const v = hero.pts.map((p) => p.v), lo = Math.min(...v), hi = Math.max(...v), h = (x) => (18 + 80 * ((x - lo) / (hi - lo || 1))).toFixed(1) + "%";
+    if (host.children.length !== n) host.innerHTML = v.map((x, i) => `<i style="--n:${i};--v:${h(x)}"></i>`).join("");
+    else [...host.children].forEach((el, i) => el.style.setProperty("--v", h(v[i])));
+    host.setAttribute("aria-label", `ADA price, ${WHEN[range].toLowerCase()}: low ${fmt.dollar(lo)}, high ${fmt.dollar(hi)}`);
+    heroRest();
+  }
+  function bindHero() {
+    const host = $("#heroBars");
+    const at = (e) => {
+      const b = host.getBoundingClientRect(), n = hero.pts.length, i = Math.max(0, Math.min(n - 1, Math.floor(((e.clientX - b.left) / b.width) * n)));
+      if (!n) return;
+      hero.held = true; host.classList.add("held");
+      [...host.children].forEach((c, k) => c.classList.toggle("on", k === i));
+      const el = $("#heroPrice"); el.dataset.v = ""; el.textContent = fmt.dollar(hero.pts[i].v);
+      $("#heroWhen").textContent = new Date(hero.pts[i].t).toLocaleString(undefined, hero.range === "24H" ? { hour: "numeric", minute: "2-digit" } : hero.range === "7D" ? { weekday: "long", hour: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+    };
+    const off = () => { if (!hero.held) return; hero.held = false; host.classList.remove("held"); [...host.children].forEach((c) => c.classList.remove("on")); heroRest(); };
+    host.addEventListener("pointerdown", at); host.addEventListener("pointermove", at);
+    ["pointerleave", "pointerup", "pointercancel"].forEach((n) => host.addEventListener(n, off));
+  }
+  /* The parts that change on every refresh. */
+  let railKey = "", heroAt = 0;
   function updateOverview() {
     const T = ND.TOKENS, ada = ND.getToken("ADA"), night = ND.getToken("NIGHT");
     const main = T.filter((t) => t.verified && t.ch24 != null), up = main.filter((t) => t.ch24 > 0).length;
-    bigPrice("#ovAdaPrice", ada); bigPrice("#ovNightPrice", night);
+    if (!hero.pts.length || hero.range !== ranges.ovAdaRange || Date.now() - heroAt > 5 * 60e3) { heroAt = Date.now(); drawHero(); }
+    heroRest();
+    if (night) { $("#ovNight").textContent = fmt.price(night); $("#ovNightCh").textContent = fmt.pct(night.ch24) + " today"; }
+    $("#ovMood").textContent = `${up} of ${main.length} tokens are up today`;
+    const share = Math.round((up / Math.max(1, main.length)) * 100), dots = $("#ovDots");
+    if (dots.dataset.k !== String(share)) { dots.dataset.k = share; dots.innerHTML = Array.from({ length: 100 }, (_, i) => `<i class="${i < share ? "y" : ""}" style="--n:${i}"></i>`).join(""); }
     $("#overviewStats").innerHTML =
-      (ada ? fig("ADA market cap", fmt.usd(ada.mcap), ada.rank ? "Rank " + ada.rank : "") + fig("ADA volume 24h", fmt.usd(ada.vol), fmt.pct(ada.ch7d) + " in 7 days", ada.ch7d) : "") +
-      (night ? fig("NIGHT market cap", fmt.usd(night.mcap), night.rank ? "Rank " + night.rank : "") + fig("NIGHT volume 24h", fmt.usd(night.vol), fmt.pct(night.ch7d) + " in 7 days", night.ch7d) : "") +
-      fig("Tokens up today", `${up} of ${main.length}`, `${Math.round((up / Math.max(1, main.length)) * 100)}% of verified tokens${ND.inAda() ? ", against ADA" : ""}`, up * 2 - main.length) +
+      (ada ? fig("ADA market cap", fmt.usd(ada.mcap), ada.rank ? "Rank " + ada.rank : "") + fig("ADA volume today", fmt.usd(ada.vol), "Across all exchanges") : "") +
+      (night ? fig("NIGHT market cap", fmt.usd(night.mcap), night.rank ? "Rank " + night.rank : "") : "") +
       fig("Tokens tracked", T.length.toLocaleString(), ND.inAda() ? "Priced in ADA" : "Priced in US dollars");
-    const real = main.filter((t) => t.vol > 500 || t.cg);
-    const byCh = real.filter((t) => t.ticker !== "ADA").sort((a, b) => b.ch24 - a.ch24);
-    const card = (t) => `<a class="mover ${t.ch24 >= 0 ? "up" : "down"}" href="${tokenHref(t)}"><span class="token-cell">${icon(t, 1)}<strong>${esc(t.ticker)}</strong></span><b>${fmt.pct(t.ch24)}</b><small>${fmt.price(t)}</small>${NDCharts.spark(t.spark, 200, 74)}</a>`;
-    const drawn = byCh.filter((t) => (t.spark || []).length > 8);
-    $("#ovRail").innerHTML = drawn.slice(0, 7).flatMap((t, i) => [t, drawn[drawn.length - 1 - i]]).filter((t, i, a) => t && a.indexOf(t) === i).map(card).join("");
-    $("#ovMovers").innerHTML = [...byCh.slice(0, 4), ...byCh.slice(-4)].map(moveRow).join("");
-    $("#ovTrending").innerHTML = main.filter((t) => t.ticker !== "ADA").sort((a, b) => (b.vol || 0) - (a.vol || 0)).slice(0, 8).map((t) => `
-      <a class="list-row" href="${tokenHref(t)}"><span class="token-cell">${icon(t, 1)}<span class="token-meta"><strong>${esc(t.ticker)}</strong><span>${esc(t.name)}</span></span></span><span class="r">${fmt.usd(t.vol)}</span></a>`).join("");
-    SKY.setTokens(T.filter((t) => t.cg)); FLIGHT.setTokens(T, (t) => icon(t));
+    const moved = main.filter((t) => t.ticker !== "ADA" && (t.vol > 500 || t.cg) && (t.spark || []).length > 8).sort((a, b) => b.ch24 - a.ch24);
+    const key = ND.unit + moved.map((t) => t.id + t.ch24.toFixed(1)).join();
+    if (key !== railKey && !$("#ovRise").scrollLeft && !$("#ovFall").scrollLeft) { // never while someone is swiping through them
+      railKey = key;
+      const card = (t, i) => `<a class="tok" style="--i:${i};${tintStyle(t)}" href="${tokenHref(t)}">${icon(t)}<b>${(t.ch24 > 0 ? "+" : "") + t.ch24.toFixed(1)}%</b><strong>${esc(t.ticker)}</strong><small>${fmt.price(t)}</small>${NDCharts.spark(t.spark, 290, 90)}</a>`;
+      const rise = moved.filter((t) => t.ch24 > 0).slice(0, 10), fall = moved.filter((t) => t.ch24 < 0).reverse().slice(0, 10);
+      $("#ovRise").innerHTML = rise.map(card).join("") || emptyBox("Nothing is up right now", "Every token with a price chart fell or held still today.");
+      $("#ovFall").innerHTML = fall.map(card).join("") || emptyBox("Nothing is down right now");
+    }
+    $("#ovTokens").innerHTML = main.filter((t) => t.mcap > 0).sort((a, b) => b.mcap - a.mcap).slice(0, 9).map((t) => `<a class="row-t" href="${tokenHref(t)}">${icon(t)}<span><b>${esc(t.ticker)}</b><small>${esc(t.name)}</small></span>${NDCharts.spark(t.spark, 84, 32) || "<span></span>"}<span><b class="${flash(t).trim()}">${fmt.price(t)}</b><em class="${chClass(t.ch24)}">${fmt.pct(t.ch24)}</em></span></a>`).join("");
     paintTokenHeat(); paintTape(); paintFresh();
   }
   const moveRow = (t) => `<a class="list-row" href="${tokenHref(t)}"><span class="token-cell">${icon(t, 1)}<span class="token-meta"><strong>${esc(t.ticker)}</strong><span>${fmt.price(t)}</span></span></span><span class="r ${chClass(t.ch24)}">${fmt.pct(t.ch24)}</span></a>`;
@@ -409,14 +484,10 @@
   }
   async function paintOverviewTvl() {
     const d = await loadTvl();
-    if (currentRoute !== "overview") return;
-    $("#ovTvlPanel").hidden = !d;
-    if (!d) return;
-    FLIGHT.setTvl(d.history);
-    const h = d.history, last = h[h.length - 1].v, wk = at(h, 7);
-    const el = $("#ovTvlValue");
-    el.innerHTML = `<span>${fmt.dollar(last)}</span><small class="${chClass(last - wk)}">${fmt.pct((last / wk - 1) * 100)} in 7 days</small>`;
-    NDCharts.drawLineChart($("#ovTvlChart"), h, { range: "1Y", color: "#8fb4ff", chartLabel: "Value locked on Cardano" });
+    if (!d) { $("#ovTvl").textContent = "—"; return; }
+    const v = d.history.slice(-366).map((p) => p.v), last = v[v.length - 1];
+    $("#ovTvl").textContent = fmt.dollar(last); $("#ovTvlCh").textContent = fmt.pct((last / v[0] - 1) * 100) + " in a year";
+    $("#ovTvlPath").setAttribute("d", areaPath(v));
   }
 
   /* ——— Tokens ——— */
@@ -521,10 +592,10 @@
       const t = Date.now(), span = Math.max(20 * 60e3, t - list[Math.min(list.length - 1, small ? 70 : 180)].at);
       const top = Math.max(1000, ...list.map((x) => x.usd)), low = Math.log10(Math.max(1, Math.min(...list.map((x) => x.usd)))), high = Math.log10(top);
       const Y = (u) => h - 46 - Math.max(0, (Math.log10(Math.max(1, u)) - low) / Math.max(0.5, high - low)) * (h - 96);
-      c.font = "12px Geist, system-ui, sans-serif"; c.textAlign = "left"; c.textBaseline = "alphabetic";
+      const P = NDCharts.COLORS; c.font = "600 14px Gabarito, system-ui, sans-serif"; c.textAlign = "left"; c.textBaseline = "alphabetic";
       for (const v of [1, 10, 100, 1000, 10000, 100000]) if (v <= top && Math.log10(v) >= low) {
-        c.strokeStyle = "rgba(236,233,225,.07)"; c.beginPath(); c.moveTo(0, Y(v)); c.lineTo(w, Y(v)); c.stroke();
-        c.fillStyle = "#a3a2b4"; c.fillText(sym + v.toLocaleString("en-US"), 0, Y(v) - 5);
+        c.strokeStyle = P.grid; c.lineWidth = 1; c.beginPath(); c.moveTo(0, Y(v)); c.lineTo(w, Y(v)); c.stroke();
+        c.fillStyle = P.text; c.fillText(sym + v.toLocaleString("en-US"), 0, Y(v) - 5);
       }
       const tags = [];
       for (const x of list) {
@@ -532,14 +603,15 @@
         if (px < 40) continue;
         if (!this.born.has(x.id)) this.born.set(x.id, now);
         const age = calm.matches ? 1 : Math.min(1, (now - this.born.get(x.id)) / 900), grow = 1 - Math.pow(1 - age, 3);
-        const r = (3 + (small ? 15 : 26) * Math.pow(x.usd / top, 0.42)) * grow, y = Y(x.usd), rgb = x.buy ? "127,216,176" : "255,138,112";
+        const r = (3 + (small ? 15 : 26) * Math.pow(x.usd / top, 0.42)) * grow, y = Y(x.usd), rgb = x.buy ? "25,197,144" : "255,75,102";
         if (age < 1) { c.strokeStyle = `rgba(${rgb},${1 - age})`; c.lineWidth = 2; c.beginPath(); c.arc(px, y, r + 42 * grow, 0, 7); c.stroke(); }
-        c.fillStyle = `rgba(${rgb},.3)`; c.strokeStyle = `rgba(${rgb},.95)`; c.lineWidth = 1.3;
+        c.fillStyle = `rgba(${rgb},.82)`; c.strokeStyle = P.hole; c.lineWidth = 2;
         c.beginPath(); c.arc(px, y, r, 0, 7); c.fill(); c.stroke();
-        if (r > (small ? 12 : 20) && !(small && tags.some((q) => Math.abs(q[0] - px) < 46 && Math.abs(q[1] - y) < 44))) {
-          tags.push([px, y]); c.fillStyle = "#f4efe4"; c.textAlign = "center"; c.fillText(x.pair.split("/")[0].slice(0, small ? 5 : 7), px, y + (small ? r + 13 : 4)); c.textAlign = "left"; }
+        if (r > (small ? 12 : 18) && !tags.some((q) => Math.abs(q[0] - px) < 54 && Math.abs(q[1] - y) < 30)) tags.push([px, y, x.pair.split("/")[0].slice(0, 7)]);
       }
-      c.fillStyle = "#a3a2b4"; c.textAlign = "right"; c.fillText("Now", w, h - 6); c.textAlign = "left"; c.fillText(fmt.timeAgo(t - span), 40, h - 6);
+      c.textAlign = "center"; c.lineJoin = "round"; c.lineWidth = 5; c.strokeStyle = P.hole; c.fillStyle = P.ink; // names go on last, over every bubble
+      for (const [px, y, name] of tags) { c.strokeText(name, px, y + 5); c.fillText(name, px, y + 5); }
+      c.fillStyle = P.text; c.textAlign = "right"; c.fillText("Now", w, h - 6); c.textAlign = "left"; c.fillText(fmt.timeAgo(t - span), 40, h - 6);
       if (this.born.size > 2000) this.born.clear();
     },
   };
@@ -560,7 +632,7 @@
   }
   function drawTvl(h) {
     const r = ranges.tvlRange;
-    NDCharts.drawLineChart($("#tvlChart"), h, { range: r === "ALL" ? null : r, color: "#8fb4ff", chartLabel: "Value locked on Cardano" });
+    NDCharts.drawLineChart($("#tvlChart"), h, { range: r === "ALL" ? null : r, color: "blue", chartLabel: "Value locked on Cardano" });
   }
   async function renderTvl() {
     if (!$("#tvlTable tbody").children.length) { $("#tvlStats").innerHTML = skelFigs(5); $("#tvlTable tbody").innerHTML = skelRow(7, 10); }
@@ -582,7 +654,7 @@
     $$("#tvlHeat a").forEach((a) => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
     $("#tvlTable tbody").innerHTML = list.map((p, i) => `<tr><td class="num muted">${i + 1}</td>
       <td><a class="token-cell" href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener noreferrer">${icon({ ticker: p.name, image: p.logo }, 1)}<strong>${esc(p.name)}</strong></a></td>
-      <td class="muted">${esc(p.category === "Dexs" ? "DEX" : p.category)}</td><td class="num">${fmt.dollar(p.tvl)}</td>${pctCell(p.ch1d)}${pctCell(p.ch7d)}<td class="num">${((p.tvl / sum) * 100).toFixed(1)}%${bar((p.tvl / list[0].tvl) * 100, "", "var(--blue)")}</td></tr>`).join("")
+      <td class="muted">${esc(p.category === "Dexs" ? "DEX" : p.category)}</td><td class="num">${fmt.dollar(p.tvl)}</td>${pctCell(p.ch1d)}${pctCell(p.ch7d)}<td class="num">${((p.tvl / sum) * 100).toFixed(1)}%${bar((p.tvl / list[0].tvl) * 100, "", "#e0a800")}</td></tr>`).join("")
       || `<tr><td colspan="7">${emptyBox("Protocol list not saved yet", "It arrives with the next scheduled refresh.")}</td></tr>`;
   }
 
@@ -598,11 +670,10 @@
     document.title = `${t.ticker} ${fmt.price(t)} | NightDream.xyz`;
     const seg = (id2, items, on, attr) => `<div class="seg" id="${id2}">${items.map(([v, l]) => `<button class="seg-btn ${on === v ? "active" : ""}" data-${attr}="${v}" type="button">${l}</button>`).join("")}</div>`;
     host.innerHTML = `
-      <div class="token-banner">${icon(t)}<div class="mid"><h1 class="token-name">${esc(t.name)} ${star(t)}</h1>
+      <div class="tinted" style="${tintStyle(t)}"><div class="token-banner">${icon(t)}<div class="mid"><h1 class="token-name">${esc(t.name)} ${star(t)}</h1>
         <div class="big" id="tkPrice"></div><div class="links-row" id="tokenLinks"></div></div>
-        <div class="token-tools"><select id="tokenPicker" class="token-picker" aria-label="Choose token"></select><button class="btn" id="tokenShare" type="button"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 13v6h14v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Share</button></div></div>
+        <div class="token-tools"><select id="tokenPicker" class="token-picker" aria-label="Choose token"></select><button class="btn" id="tokenShare" type="button"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 13v6h14v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Share</button></div></div><div class="figures" id="tokenStatRow"></div></div>
       ${t.verified ? "" : `<p class="warnline">This token isn't verified. Anyone can mint a token with any name, so check the policy ID with the project before you trade.</p>`}
-      <div class="figures" id="tokenStatRow"></div>
       <section class="panel price-panel"><div class="panel-head"><h2>Price</h2><div class="row-flex" style="margin:0">${seg("chartType", [["line", "Line"], ["candle", "Candles"]], chartType, "ctype")}${seg("tokenRange", ["24H", "7D", "30D", "1Y"].map((r) => [r, r]), ranges.tokenRange, "range")}</div></div>
         <div class="chart-wrap xtall"><canvas id="tokenChart"></canvas></div></section>
       <div class="grid feed-grid">
@@ -616,7 +687,7 @@
     const pick = ND.TOKENS.filter((x) => x.cg || x.id === t.id).sort((a, b) => a.ticker.localeCompare(b.ticker));
     $("#tokenPicker").innerHTML = pick.map((x) => `<option value="${esc(x.id)}"${x.id === t.id ? " selected" : ""}>${esc(x.ticker)}: ${esc(x.name)}</option>`).join("");
     $("#tokenPicker").addEventListener("change", (e) => { location.hash = "#token/" + encodeURIComponent(e.target.value); });
-    $("#tokenShare").addEventListener("click", () => SHARE.open(currentToken));
+    $("#tokenShare").addEventListener("click", () => SHARE.open(currentToken, { ...tint(currentToken), logo: logoSrc(currentToken) }));
     setupCompare(t);
     ND.refreshQuotes([t]).then((did) => { if (did && currentToken && currentToken.id === t.id) updateToken(ND.getToken(t.id)); });
     updateToken(t); paintTokenTrades(); paintTokenChart(); paintAbout(t); paintOnchain(t); paintPairs(t);
@@ -838,7 +909,7 @@
   function tally(t) {
     if (!t || !t.total) return "";
     const w = (n) => ((n / t.total) * 100).toFixed(1) + "%";
-    return `<div class="tally" role="img" aria-label="${t.yes} yes, ${t.no} no, ${t.abstain} abstain"><i style="width:${w(t.yes)};background:var(--up)"></i><i style="width:${w(t.no)};background:var(--down)"></i><i style="width:${w(t.abstain)};background:#5f5f74"></i></div>`;
+    return `<div class="tally" role="img" aria-label="${t.yes} yes, ${t.no} no, ${t.abstain} abstain"><i style="width:${w(t.yes)};background:var(--up)"></i><i style="width:${w(t.no)};background:var(--down)"></i><i style="width:${w(t.abstain)};background:var(--mut)"></i></div>`;
   }
   RETRY.governance = renderGovernance;
   async function renderGovernance() {
@@ -912,6 +983,7 @@
   function renderWatchlist() {
     const list = [...watch].map(ND.getToken).filter(Boolean);
     ND.refreshQuotes(list).then((did) => { if (did && currentRoute === "watchlist") renderWatchlist(); });
+    scene();
     $("#watchEmpty").style.display = list.length ? "none" : "block";
     $("#watchTable").hidden = !list.length;
     $("#watchTable tbody").innerHTML = list.map((t) => `<tr data-go="${tokenHref(t)}"><td>${star(t)}</td><td><a class="token-cell" href="${tokenHref(t)}">${icon(t, 1)}<span class="token-meta"><strong>${esc(t.ticker)}</strong><span>${esc(t.name)}</span></span></a></td><td>${fmt.price(t)}</td><td class="${chClass(t.ch24)}">${fmt.pct(t.ch24)}</td><td>${fmt.usd(t.vol)}</td><td>${fmt.usd(t.mcap)}</td><td>${NDCharts.spark(t.spark)}</td></tr>`).join("");
@@ -976,6 +1048,7 @@
       const day = moved.reduce((sum, p) => sum + (p.value - p.value / (1 + p.ch24 / 100)), 0);
       $("#pfStats").innerHTML = fig("Net worth", fmt.usd(s.totalUsd), "Updated " + fmt.timeAgo(s.updatedAt)) + fig("Change 24h", (day < 0 ? "−" : "+") + fmt.usd(Math.abs(day)), "On tokens with a 24h price", day) + (best ? fig("Best today", esc(best.ticker), fmt.pct(best.ch24), best.ch24) : "") + (worst && worst !== best ? fig("Worst today", esc(worst.ticker), fmt.pct(worst.ch24), worst.ch24) : "") + fig("Holdings", `${s.positions.length} tokens`, `${s.nfts.length} NFTs`);
       const priced = s.positions.filter((p) => p.value > 0), rest = priced.slice(7).reduce((a, p) => a + p.value, 0);
+      $("#pfAllocChart").closest("section, .panel").hidden = !priced.length; // an empty wallet has no split to draw
       requestAnimationFrame(() => legend("#pfAllocChart", "#pfAllocLegend", priced.slice(0, 7).map((p) => ({ label: p.ticker, v: p.value })).concat(rest ? [{ label: "Others", v: rest }] : []), "Portfolio allocation"));
       $("#pf-tokens").innerHTML = (s.source === "wallet" ? `<p class="note" style="margin:0 0 12px">The balance service didn't answer, so this comes straight from your wallet.</p>` : "") + `<div class="table-wrap"><table class="data-table"><thead><tr><th>Token</th><th class="num">Amount</th><th class="num">Price</th><th class="num">Value</th><th class="num">24h</th></tr></thead><tbody>${s.positions.map((p) => `<tr><td><span class="token-cell">${icon(p, 1)}<span class="token-meta"><strong>${esc(p.ticker)}</strong><span>${esc(p.name)}</span></span></span></td><td class="num">${p.qty.toLocaleString(undefined, { maximumFractionDigits: 4 })}</td><td class="num">${p.price ? fmt.usd(p.price) : "No price"}</td><td class="num">${p.value ? fmt.usd(p.value) : "—"}</td>${pctCell(p.ch24)}</tr>`).join("") || `<tr><td colspan="5">${emptyBox("This wallet is empty")}</td></tr>`}</tbody></table></div>`;
       $("#pf-nfts").innerHTML = s.nfts.length ? `<div class="nft-grid">${s.nfts.slice(0, 60).map((n) => `<div class="nft-card"><div class="nft-art">${esc((n.name || "?").charAt(0).toUpperCase())}</div><div class="nft-name" title="${esc(n.name)}">${esc(n.name)}</div></div>`).join("")}</div>${s.nfts.length > 60 ? `<p class="note">Showing 60 of ${s.nfts.length}.</p>` : ""}` : emptyBox("No NFTs found");
@@ -1045,7 +1118,8 @@
     });
     $("#sidebarOverlay").addEventListener("click", closeSidebar);
     $("#connectBtn").addEventListener("click", () => navigate("#portfolio"));
-    $("#globalSearch").addEventListener("click", openCmdk);
+    $("#globalSearch").addEventListener("click", openCmdk); $("#homeSearch").addEventListener("click", openCmdk);
+    $("#themeBtn").addEventListener("click", () => setTheme(!dark())); bindHero();
     $$("[data-unit]").forEach((b) => b.addEventListener("click", () => switchUnit(b.dataset.unit)));
     $("#moreBtn").addEventListener("click", () => $("#menuBtn").click());
 
@@ -1057,8 +1131,7 @@
       $$(".seg-btn", g).forEach((x) => x.classList.toggle("active", x === b)); syncToggleAria();
       if (g.id === "chartType") { chartType = b.dataset.ctype; paintTokenChart(); return; }
       ranges[g.id] = b.dataset.range;
-      if (g.id === "ovAdaRange") drawPrice("#ovAdaChart", ND.getToken("ADA"), ranges.ovAdaRange);
-      if (g.id === "ovNightRange") drawPrice("#ovNightChart", ND.getToken("NIGHT"), ranges.ovNightRange);
+      if (g.id === "ovAdaRange") drawHero();
       if (g.id === "nightRange") drawPrice("#nightDeepChart", ND.getToken("NIGHT"), ranges.nightRange);
       if (g.id === "tokenRange") paintTokenChart();
       if (g.id === "tvlRange") loadTvl().then((d) => d && drawTvl(d.history));
@@ -1131,8 +1204,9 @@
       const go = () => copy($(a).textContent.trim(), n + " tip address copied");
       $(b).addEventListener("click", go); $(a).addEventListener("click", go);
     });
-    let rt = 0;
-    addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (currentRoute === "overview") paintTokenHeat(); if (currentRoute === "tvl") renderTvl(); }, 200); });
+    let rt = 0, lastWidth = innerWidth;
+    addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (innerWidth === lastWidth) return; lastWidth = innerWidth; // a phone hiding its address bar is not a resize
+      if (currentRoute === "overview") { paintTokenHeat(); drawHero(); } if (currentRoute === "tvl") renderTvl(); }, 200); });
     setInterval(paintFresh, 10e3);
   }
 
@@ -1149,12 +1223,17 @@
     }
   }
 
-  /* Headings arrive a letter at a time. Screen readers get the plain text. */
-  function byLetter(h) {
-    const text = h.textContent;
-    let n = 0;
-    h.setAttribute("aria-label", text);
-    h.innerHTML = text.split(" ").map((w) => `<span class="w" aria-hidden="true">${[...w].map((c) => `<i style="--i:${n++}">${esc(c)}</i>`).join("")}</span>`).join(" ");
+  /* ——— Dark mode ——— */
+  function dark() { return document.documentElement.dataset.theme === "dark"; }
+  function paintTheme() {
+    const b = $("#themeBtn"); b.setAttribute("aria-pressed", String(dark())); b.setAttribute("aria-label", dark() ? "Switch to bright" : "Switch to dark");
+    $("meta[name=theme-color]").content = dark() ? "#0e0c17" : "#ffffff";
+    NDCharts.theme();
+  }
+  function setTheme(on) {
+    try { localStorage.setItem("nd.theme", on ? "dark" : "light"); } catch (_) {}
+    const go = () => { if (on) document.documentElement.dataset.theme = "dark"; else delete document.documentElement.dataset.theme; paintTheme(); show(currentRoute); };
+    if (document.startViewTransition && !calm.matches) document.startViewTransition(go); else go();
   }
   function paintUnit() {
     $$("[data-unit]").forEach((b) => { const on = b.dataset.unit === ND.unit; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); });
@@ -1166,12 +1245,11 @@
   }
 
   async function boot() {
-    bind(); paintUnit();
-    FLIGHT.mount(); SKY.mount($("#sky")); SWARM.mount($("#swarm"));
-    $$(".page-head h1, .sky h1").forEach(byLetter);
+    const logos = fetch("./assets/logos/colors.json").then((r) => r.json()).then((j) => { LOGOS = j; }).catch(() => {});
+    bind(); paintUnit(); paintTheme();
     show(ROUTES[parseHash().route] ? parseHash().route : "overview");
     Trades.seed();
-    await ND.loadSaved();
+    await Promise.all([ND.loadSaved(), logos]);
     if (ND.TOKENS.length) { paintTape(); show(currentRoute); }
     const had = ND.TOKENS.length;
     /* CoinGecko may make us wait a minute or more. Don't: after three seconds

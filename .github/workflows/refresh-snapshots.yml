@@ -48,7 +48,7 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add data/snapshots/pools.json data/snapshots/governance.json
           # Files a failed section has never written yet are skipped.
-          for f in markets tokens dex trades tvl assets; do
+          for f in markets history tokens dex trades tvl assets; do
             if [ -f "data/snapshots/$f.json" ]; then git add "data/snapshots/$f.json"; fi
           done
           if git diff --cached --quiet; then

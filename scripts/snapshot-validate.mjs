@@ -23,6 +23,9 @@ const CHECKS = {
     each(s.rows, 25, 400, "Market", (r) => priced(r) && Array.isArray(r.spark));
     if (!s.rows.some((r) => r.id === "ADA")) throw new Error("Market list has no ADA row");
   },
+  history: (s) => {
+    for (const id of ["cardano", "midnight-3"]) each(s.rows && s.rows[id], 20, 400, "Price history", (p) => Number.isSafeInteger(p[0]) && finite(p[1]) && p[1] > 0);
+  },
   tokens: (s) => {
     each(s.rows, 50, 1000, "Token", (r) => priced(r) && /^[0-9a-f]{56,120}$/.test(r.unit) && typeof r.verified === "boolean");
     if (new Set(s.rows.map((r) => r.unit)).size !== s.rows.length) throw new Error("Token list contains duplicates");
