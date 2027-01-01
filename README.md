@@ -104,7 +104,7 @@ css/styles.css    the whole look
 js/sky.js         the moonlit sea (WebGL) and token lights
 js/moon.js        the moon: real surface and relief maps, lit at tonight's phase
 js/swarm.js       particle shapes behind each page, the star field and meteors
-js/flight.js      the homepage scroll: lift-off and eclipse, token orbits, trade meteors, a year of TVL
+js/flight.js      the homepage moon and token orbits (the page scrolls normally)
 js/charts.js      canvas charts: line, candles, donut, treemap, sparklines
 js/tokens.js      curated tokens (CoinGecko ids and on-chain units)
 js/live.js        every feed: queue, cache, fallbacks, one row format

@@ -1,14 +1,7 @@
-/* NightDream: the flight.
-   Scrolling the homepage is a journey. Each pinned chapter is a scene made from
-   live figures, and how far you have scrolled is the time within it:
-     sky     lift off from the sea, meet the moon, and pass into its shadow;
-             the eclipsed disc holds the price of ADA
-     orbit   the largest tokens as planets around ADA
-     rain    live trades arriving as meteors on the moon's surface
-     tide    a year of value locked on Cardano
-   Scroll is followed with a little weight, so the camera glides between the
-   steps of a mouse wheel. With reduced motion there is no flight: the first
-   scene stays still and the chapters that only exist as motion are left out. */
+/* NightDream: the moving parts of the homepage.
+   The page scrolls normally: nothing is pinned and nothing waits for the
+   scroll. The moon rests over the sea, the largest tokens circle ADA on their
+   own clock, and the night sky behind every page moves only slightly. */
 window.FLIGHT = (function () {
   "use strict";
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -25,7 +18,7 @@ window.FLIGHT = (function () {
   let pan = null;
   function night(dt) {
     const [x, d, far] = VIEW[route] || VIEW.overview, long = Math.max(1, document.documentElement.scrollHeight - H);
-    const to = { x, d: clamp(d + far * (route === "overview" ? y / long : Math.min(1, y / 6000))) };
+    const to = { x, d: clamp(d + far * 0.2 * Math.min(1, y / long)) };
     if (!pan || reduce.matches) pan = to;
     const k = 1 - Math.exp(-dt * 2.2);
     pan = { x: mix(pan.x, to.x, k), d: mix(pan.d, to.d, k) };
@@ -39,10 +32,9 @@ window.FLIGHT = (function () {
   /* one step a frame, whoever asks first */
   function step(now) {
     if (now === stamp) return;
-    const dt = clamp((now - stamp) / 1000, 0.001, 0.1), to = scrollY, was = y;
+    const to = scrollY;
     stamp = now;
-    if (reduce.matches || Math.abs(to - y) > innerHeight * 2.5) { y = to; v = 0; }
-    else { y += (to - y) * (1 - Math.exp(-dt * 10)); if (Math.abs(to - y) < 0.3) y = to; v = (y - was) / dt; }
+    y = to; v = 0;
   }
   /* 0…1 through a pinned chapter; below 0 before it, above 1 after it */
   function through(track) {
@@ -106,13 +98,13 @@ window.FLIGHT = (function () {
     });
   }
   function orbit(now, dt) {
-    const P = reduce.matches ? 0.5 : through(el.orbit), box = el.orbits.getBoundingClientRect(), w = box.width, h = box.height;
+    const P = 0.5, box = el.orbits.getBoundingClientRect(), w = box.width, h = box.height;
     spin += dt * (1 + Math.abs(v) * 0.0012);
     // from almost edge-on and close, up to a view over the whole system
     const q = smooth(-0.35, 0.75, P), tilt = mix(1.47, W < 760 ? 0.86 : 1.06, q), zoom = mix(1.9, 1, smooth(-0.3, 0.6, P)) * (1 + 1.6 * smooth(0.86, 1.25, P));
     const R = Math.min(w * (W < 760 ? 0.40 : 0.44), h * 0.56 / Math.cos(tilt * 0.92)), st = Math.sin(tilt), ct = Math.cos(tilt), roll = mix(-0.34, -0.10, q), cr = Math.cos(roll), sr = Math.sin(roll);
     const n = planets.length, fade = smooth(-0.5, -0.05, P) * (1 - smooth(1.0, 1.35, P));
-    el.orbits.style.opacity = reduce.matches ? 1 : fade.toFixed(3);
+    el.orbits.style.opacity = 1;
     el.sun.style.transform = `translate(-50%,-50%) scale(${(zoom * 0.5 + 0.5).toFixed(3)})`;
     const D = Math.min(devicePixelRatio || 1, 2), key = w + "x" + h + D;
     if (key !== paths.key) { paths.key = key; el.paths.width = w * D; el.paths.height = h * D; }
